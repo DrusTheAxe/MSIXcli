@@ -2112,6 +2112,16 @@ void PrintFile(PCWSTR name, std::uint64_t sizeUncompressed, std::uint64_t sizeCo
     wprintf(L"%10llu  %10llu %3u%%  %6u  %ls\n", sizeUncompressed, sizeCompressed, ratio, countBlocks, name);
 }
 
+void PrintFile(PCWSTR name, std::uint64_t sizeUncompressed, std::uint64_t sizeCompressed)
+{
+    const std::uint32_t ratio{
+        (sizeCompressed == 0) || (sizeUncompressed == 0) ?
+            0u :
+            static_cast<std::uint32_t>((sizeCompressed * 100 + (sizeCompressed - 1)) / sizeUncompressed)
+    };
+    wprintf(L"%10llu  %10llu %3u%%     ---  %ls\n", sizeUncompressed, sizeCompressed, ratio, name);
+}
+
 void PrintFile(PCWSTR name, std::uint64_t sizeUncompressed)
 {
     wprintf(L"%10llu         ---  ---     ---  %ls\n", sizeUncompressed, name);
@@ -2423,7 +2433,8 @@ HRESULT ExtractFile(
     IAppxBlockMapReader* blockMapReader,
     std::uint32_t* totalBlocks,
     std::uint64_t* totalSizeUncompressed,
-    std::uint64_t* totalSizeCompressed)
+    std::uint64_t* totalSizeCompressed,
+    std::uint64_t* totalSizeUncompressedNoCompressedSize)
 {
     wprintf(L"Extracting %ls\n", name);
 
@@ -2508,7 +2519,17 @@ HRESULT ExtractFile(
     {
         std::uint64_t size{};
         RETURN_IF_FAILED(file->GetSize(&size));
-        *totalSizeUncompressed += size;
+        APPX_COMPRESSION_OPTION compressionOption{};
+        RETURN_IF_FAILED(file->GetCompressionOption(&compressionOption));
+        if (compressionOption == APPX_COMPRESSION_OPTION_NONE)
+        {
+            *totalSizeUncompressed += size;
+            *totalSizeCompressed += size;
+        }
+        else
+        {
+            totalSizeUncompressedNoCompressedSize += size;
+        }
     }
 
     return S_OK;
@@ -2524,6 +2545,7 @@ HRESULT ExtractFile(
     std::uint32_t* totalBlocks,
     std::uint64_t* totalSizeUncompressed,
     std::uint64_t* totalSizeCompressed,
+    std::uint64_t* totalSizeUncompressedNoCompressedSize,
     const wil::unique_cotaskmem_array_ptr<wil::unique_cotaskmem_string>& globInclude,
     const wil::unique_cotaskmem_array_ptr<wil::unique_cotaskmem_string>& globExclude)
 {
@@ -2541,7 +2563,8 @@ HRESULT ExtractFile(
     }
 
     RETURN_IF_FAILED(ExtractFile(name.get(), file, output, ifExists, preallocate, pathsCreated,
-                                 blockMapReader, totalBlocks, totalSizeUncompressed, totalSizeCompressed));
+                                 blockMapReader, totalBlocks, totalSizeUncompressed, totalSizeCompressed,
+                                 totalSizeUncompressedNoCompressedSize));
     return S_OK;
 }
 
@@ -2556,6 +2579,7 @@ HRESULT ExtractFiles(
     std::uint32_t* totalBlocks,
     std::uint64_t* totalSizeUncompressed,
     std::uint64_t* totalSizeCompressed,
+    std::uint64_t* totalSizeUncompressedNoCompressedSize,
     const wil::unique_cotaskmem_array_ptr<wil::unique_cotaskmem_string>& globInclude,
     const wil::unique_cotaskmem_array_ptr<wil::unique_cotaskmem_string>& globExclude)
 {
@@ -2567,7 +2591,7 @@ HRESULT ExtractFiles(
         RETURN_IF_FAILED(payloadFiles->GetCurrent(file.put()));
         RETURN_IF_FAILED(ExtractFile(file.get(), output, ifExists, preallocate, pathsCreated,
                                      blockMapReader, totalBlocks, totalSizeUncompressed, totalSizeCompressed,
-                                     globInclude, globExclude));
+                                     totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
         ++countFiles;
 
         RETURN_IF_FAILED(payloadFiles->MoveNext(&hasCurrent));
@@ -2756,13 +2780,13 @@ HRESULT Command_File_Extract(int argc, wchar_t* argv[])
                     {
                         RETURN_IF_FAILED(ExtractFile(footprintFile.get(), output, ifExists, preallocate, pathsCreated,
                                                      nullptr, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
-                                                     globInclude, globExclude));
+                                                     &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
                     }
                     else
                     {
                         RETURN_IF_FAILED(ExtractFile(footprintFile.get(), output, ifExists, preallocate, pathsCreated,
                                                      blockMapReader.get(), &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
-                                                     globInclude, globExclude));
+                                                     &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
                     }
                     ++countFiles;
                 }
@@ -2778,36 +2802,49 @@ HRESULT Command_File_Extract(int argc, wchar_t* argv[])
             RETURN_IF_FAILED(packageReader->GetPayloadFiles(files.put()));
             RETURN_IF_FAILED(ExtractFiles(files.get(), output, ifExists, preallocate, pathsCreated,
                                           blockMapReader.get(), countFiles, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
-                                          globInclude, globExclude));
+                                          &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
         }
     }
     else if (bundleReader)
     {
-        for (const auto type : MSIX::Packaging::s_bundleFootprintFileTypes)
+        if (footprintFiles)
         {
-            PCWSTR name{ MSIX::Packaging::s_bundleFileNames[type] };
+            for (const auto type : MSIX::Packaging::s_bundleFootprintFileTypes)
+            {
+                PCWSTR name{ MSIX::Packaging::s_bundleFileNames[type] };
 
-            wil::com_ptr_nothrow<IAppxFile> footprintFile;
-            const HRESULT hr{ bundleReader->GetFootprintFile(type, &footprintFile) };
-            if (SUCCEEDED(hr))
-            {
-                RETURN_IF_FAILED(ExtractFile(footprintFile.get(), output, ifExists, preallocate, pathsCreated,
-                                             blockMapReader.get(), &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
-                                             globInclude, globExclude));
-                ++countFiles;
+                wil::com_ptr_nothrow<IAppxFile> footprintFile;
+                const HRESULT hr{ bundleReader->GetFootprintFile(type, &footprintFile) };
+                if (SUCCEEDED(hr))
+                {
+                    // AppxBlockMap.xml, AppxSignature.p7x and AppxMetadata\CodeIntegrity.cat aren't listed in the blockmap
+                    if ((type == APPX_BUNDLE_FOOTPRINT_FILE_TYPE_BLOCKMAP) || (type == APPX_BUNDLE_FOOTPRINT_FILE_TYPE_SIGNATURE))
+                    {
+                        RETURN_IF_FAILED(ExtractFile(footprintFile.get(), output, ifExists, preallocate, pathsCreated,
+                                                     nullptr, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
+                                                     &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
+                    }
+                    else
+                    {
+                        RETURN_IF_FAILED(ExtractFile(footprintFile.get(), output, ifExists, preallocate, pathsCreated,
+                                                     blockMapReader.get(), &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
+                                                     &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
+                    }
+                    ++countFiles;
+                }
+                else
+                {
+                    RETURN_HR_IF_MSG(hr, hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), "%ls not in %ls", name, filename);
+                }
             }
-            else
-            {
-                RETURN_HR_IF_MSG(hr, hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), "%ls not in %ls", name, filename);
-            }
-            if (payloadFiles)
-            {
-                wil::com_ptr_nothrow<IAppxFilesEnumerator> files;
-                RETURN_IF_FAILED(packageReader->GetPayloadFiles(files.put()));
-                RETURN_IF_FAILED(ExtractFiles(files.get(), output, ifExists, preallocate, pathsCreated,
-                                              blockMapReader.get(), countFiles, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
-                                              globInclude, globExclude));
-            }
+        }
+        if (payloadFiles)
+        {
+            wil::com_ptr_nothrow<IAppxFilesEnumerator> files;
+            RETURN_IF_FAILED(bundleReader->GetPayloadPackages(files.put()));
+            RETURN_IF_FAILED(ExtractFiles(files.get(), output, ifExists, preallocate, pathsCreated,
+                                          nullptr, countFiles, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
+                                          &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
         }
     }
 
@@ -3185,18 +3222,40 @@ HRESULT Command_File_List(int argc, wchar_t* argv[])
                     const HRESULT hr{ bundleReader.query_to(bundleReader2.put()) };
                     if (SUCCEEDED(hr))
                     {
-                        totalSizeUncompressedNoCompressedSize += sizeUncompressed;
                         //TODO replace following with GetFootprintFile + GetPayloadFiles + totalSizeCompressed + totalBlocks
                         //     and totalSizeUncompressed += sizeUncompressed;
                         ++countFiles;
-                        PrintFile(name.get(), sizeUncompressed);
+                        APPX_COMPRESSION_OPTION compressionOption{};
+                        RETURN_IF_FAILED(file->GetCompressionOption(&compressionOption));
+                        if (compressionOption == APPX_COMPRESSION_OPTION_NONE)
+                        {
+                            totalSizeUncompressed += sizeUncompressed;
+                            totalSizeCompressed += sizeUncompressed;
+                            PrintFile(name.get(), sizeUncompressed, sizeUncompressed);
+                        }
+                        else
+                        {
+                            totalSizeUncompressedNoCompressedSize += sizeUncompressed;
+                            PrintFile(name.get(), sizeUncompressed);
+                        }
                     }
                     else
                     {
                         RETURN_HR_IF_MSG(hr, hr != E_NOINTERFACE, "%ls in %ls", name.get(), filename);
-                        totalSizeUncompressedNoCompressedSize += sizeUncompressed;
                         ++countFiles;
-                        PrintFile(name.get(), sizeUncompressed);
+                        APPX_COMPRESSION_OPTION compressionOption{};
+                        RETURN_IF_FAILED(file->GetCompressionOption(&compressionOption));
+                        if (compressionOption == APPX_COMPRESSION_OPTION_NONE)
+                        {
+                            totalSizeUncompressed += sizeUncompressed;
+                            totalSizeCompressed += sizeUncompressed;
+                            PrintFile(name.get(), sizeUncompressed, sizeUncompressed);
+                        }
+                        else
+                        {
+                            totalSizeUncompressedNoCompressedSize += sizeUncompressed;
+                            PrintFile(name.get(), sizeUncompressed);
+                        }
                     }
                 }
                 RETURN_IF_FAILED(packages->MoveNext(&hasCurrent));

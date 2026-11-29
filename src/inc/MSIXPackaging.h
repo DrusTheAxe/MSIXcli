@@ -40,7 +40,7 @@ inline static constexpr APPX_BUNDLE_FOOTPRINT_FILE_TYPE s_bundleFootprintFileTyp
     APPX_BUNDLE_FOOTPRINT_FILE_TYPE_SIGNATURE
 };
 inline static constexpr PCWSTR s_bundleFileNames[]{
-    L"AppxMetadata/AppxManifest.xml",
+    L"AppxMetadata/AppxBundleManifest.xml",
     L"AppxBlockMap.xml",
     L"AppxSignature.p7x"
 };
