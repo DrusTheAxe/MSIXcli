@@ -2114,7 +2114,7 @@ void PrintFile(PCWSTR name, std::uint64_t sizeUncompressed, std::uint64_t sizeCo
 
 void PrintFile(PCWSTR name, std::uint64_t sizeUncompressed)
 {
-    wprintf(L"%10llu         N/A  N/A     N/A  %ls\n", sizeUncompressed, name);
+    wprintf(L"%10llu         ---  ---     ---  %ls\n", sizeUncompressed, name);
 }
 
 HRESULT AddToArray(
@@ -2737,7 +2737,7 @@ HRESULT Command_File_Extract(int argc, wchar_t* argv[])
     std::uint32_t totalBlocks{};
     std::uint64_t totalSizeUncompressed{};
     std::uint64_t totalSizeCompressed{};
-    std::uint64_t totalSizeFootprintUncompressed{};
+    std::uint64_t totalSizeUncompressedNoCompressedSize{};
 
     if (packageReader)
     {
@@ -2823,7 +2823,7 @@ HRESULT Command_File_Extract(int argc, wchar_t* argv[])
                 L"Blocks    : %u\n"
                 L"Size      : %llu\n"
                 L"Compressed: %llu (%u%%)\n",
-                countFiles, totalBlocks, totalSizeUncompressed + totalSizeFootprintUncompressed, totalSizeCompressed, ratio);
+                countFiles, totalBlocks, totalSizeUncompressed + totalSizeUncompressedNoCompressedSize, totalSizeCompressed, ratio);
     }
 
     return S_OK;
@@ -2967,7 +2967,7 @@ HRESULT Command_File_List(int argc, wchar_t* argv[])
     std::uint32_t totalBlocks{};
     std::uint64_t totalSizeUncompressed{};
     std::uint64_t totalSizeCompressed{};
-    std::uint64_t totalSizeFootprintUncompressed{};
+    std::uint64_t totalSizeUncompressedNoCompressedSize{};
 
     if (footprintFiles)
     {
@@ -2996,7 +2996,7 @@ HRESULT Command_File_List(int argc, wchar_t* argv[])
                         STATSTG stat{};
                         RETURN_IF_FAILED(stream->Stat(&stat, STATFLAG_NONAME));
                         const std::uint64_t sizeUncompressed{ stat.cbSize.QuadPart };
-                        totalSizeFootprintUncompressed += sizeUncompressed;
+                        totalSizeUncompressedNoCompressedSize += sizeUncompressed;
                         // Packaging API doesn't expose the compressed size
                         //TODO Read the .msix as a ZIP file and examine the CentralDirectory entry
                         ++countFiles;
@@ -3071,7 +3071,7 @@ HRESULT Command_File_List(int argc, wchar_t* argv[])
                         STATSTG stat{};
                         RETURN_IF_FAILED(stream->Stat(&stat, STATFLAG_NONAME));
                         const std::uint64_t sizeUncompressed{ stat.cbSize.QuadPart };
-                        totalSizeFootprintUncompressed += sizeUncompressed;
+                        totalSizeUncompressedNoCompressedSize += sizeUncompressed;
                         // Packaging API doesn't expose the compressed size
                         //TODO Read the .msix as a ZIP file and examine the CentralDirectory entry
                         ++countFiles;
@@ -3164,6 +3164,44 @@ HRESULT Command_File_List(int argc, wchar_t* argv[])
             }
             RETURN_IF_FAILED(filesEnumerator->MoveNext(&hasCurrent));
         }
+        if (bundleReader)
+        {
+            wil::com_ptr_nothrow<IAppxFilesEnumerator> packages;
+            RETURN_IF_FAILED(bundleReader->GetPayloadPackages(&packages));
+            RETURN_IF_FAILED(packages->GetHasCurrent(&hasCurrent));
+            while (hasCurrent)
+            {
+                wil::com_ptr_nothrow<IAppxFile> file;
+                RETURN_IF_FAILED(packages->GetCurrent(&file));
+                wil::unique_cotaskmem_ptr<WCHAR[]> name;
+                RETURN_IF_FAILED(file->GetName(wil::out_param(name)));
+                bool match{};
+                RETURN_IF_FAILED(IsGlobMatch(name.get(), globInclude, globExclude, match));
+                if (match)
+                {
+                    std::uint64_t sizeUncompressed{};
+                    RETURN_IF_FAILED(file->GetSize(&sizeUncompressed));
+                    wil::com_ptr_nothrow<IAppxBundleReader2> bundleReader2;
+                    const HRESULT hr{ bundleReader.query_to(bundleReader2.put()) };
+                    if (SUCCEEDED(hr))
+                    {
+                        totalSizeUncompressedNoCompressedSize += sizeUncompressed;
+                        //TODO replace following with GetFootprintFile + GetPayloadFiles + totalSizeCompressed + totalBlocks
+                        //     and totalSizeUncompressed += sizeUncompressed;
+                        ++countFiles;
+                        PrintFile(name.get(), sizeUncompressed);
+                    }
+                    else
+                    {
+                        RETURN_HR_IF_MSG(hr, hr != E_NOINTERFACE, "%ls in %ls", name.get(), filename);
+                        totalSizeUncompressedNoCompressedSize += sizeUncompressed;
+                        ++countFiles;
+                        PrintFile(name.get(), sizeUncompressed);
+                    }
+                }
+                RETURN_IF_FAILED(packages->MoveNext(&hasCurrent));
+            }
+        }
     }
 
     if (summary)
@@ -3175,7 +3213,7 @@ HRESULT Command_File_List(int argc, wchar_t* argv[])
         };
         wprintf(L"----------  ---------- ----  ------  ----\n"
                 L"%10llu  %10llu %3u%%  %6u  %u file%ls\n",
-                totalSizeUncompressed + totalSizeFootprintUncompressed, totalSizeCompressed, ratio, totalBlocks,
+                totalSizeUncompressed + totalSizeUncompressedNoCompressedSize, totalSizeCompressed, ratio, totalBlocks,
                 countFiles, countFiles == 1 ? L"" : L"s");
     }
 
