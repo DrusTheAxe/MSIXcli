@@ -2866,6 +2866,51 @@ HRESULT Command_File_Extract(int argc, wchar_t* argv[])
     return S_OK;
 }
 
+HRESULT ListFileInBlockMap(
+    PCWSTR name,
+    IAppxBlockMapReader* blockMapReader,
+    PCWSTR filename,
+    std::uint32_t& countFiles,
+    std::uint32_t& totalBlocks,
+    std::uint64_t& totalSizeUncompressed,
+    std::uint64_t& totalSizeCompressed)
+{
+    wil::com_ptr_nothrow<IAppxBlockMapFile> blockMapFile;
+    const HRESULT hr{ blockMapReader->GetFile(filename, blockMapFile.put()) };
+    if (SUCCEEDED(hr))
+    {
+        std::uint64_t sizeUncompressed{};
+        RETURN_IF_FAILED(blockMapFile->GetUncompressedSize(&sizeUncompressed));
+        totalSizeUncompressed += sizeUncompressed;
+
+        std::uint64_t sizeCompressed{};
+        wil::com_ptr_nothrow<IAppxBlockMapBlocksEnumerator> blocksEnumerator;
+        RETURN_IF_FAILED(blockMapFile->GetBlocks(&blocksEnumerator));
+        std::uint32_t countBlocks{};
+        BOOL hasCurrentBlock{};
+        RETURN_IF_FAILED(blocksEnumerator->GetHasCurrent(&hasCurrentBlock));
+        while (hasCurrentBlock)
+        {
+            wil::com_ptr_nothrow<IAppxBlockMapBlock> block;
+            RETURN_IF_FAILED(blocksEnumerator->GetCurrent(&block));
+            ++countBlocks;
+            UINT32 blockSizeCompressed{};
+            RETURN_IF_FAILED(block->GetCompressedSize(&blockSizeCompressed));
+            sizeCompressed += blockSizeCompressed;
+            RETURN_IF_FAILED(blocksEnumerator->MoveNext(&hasCurrentBlock));
+        }
+        totalSizeCompressed += sizeCompressed;
+        ++countFiles;
+        totalBlocks += countBlocks;
+        PrintFile(name, sizeUncompressed, sizeCompressed, countBlocks);
+    }
+    else
+    {
+        RETURN_HR_IF_MSG(hr, hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), "%ls not in %ls", name, filename);
+    }
+    return S_OK;
+}
+
 HRESULT Command_File_List(int argc, wchar_t* argv[])
 {
     constexpr auto help_string{ help_Command_File_List };
@@ -3047,39 +3092,8 @@ HRESULT Command_File_List(int argc, wchar_t* argv[])
                 }
                 else
                 {
-                    wil::com_ptr_nothrow<IAppxBlockMapFile> blockMapFile;
-                    const HRESULT hr{ blockMapReader->GetFile(filename, blockMapFile.put()) };
-                    if (SUCCEEDED(hr))
-                    {
-                        std::uint64_t sizeUncompressed{};
-                        RETURN_IF_FAILED(blockMapFile->GetUncompressedSize(&sizeUncompressed));
-                        totalSizeUncompressed += sizeUncompressed;
-
-                        std::uint64_t sizeCompressed{};
-                        wil::com_ptr_nothrow<IAppxBlockMapBlocksEnumerator> blocksEnumerator;
-                        RETURN_IF_FAILED(blockMapFile->GetBlocks(&blocksEnumerator));
-                        std::uint32_t countBlocks{};
-                        BOOL hasCurrentBlock{};
-                        RETURN_IF_FAILED(blocksEnumerator->GetHasCurrent(&hasCurrentBlock));
-                        while (hasCurrentBlock)
-                        {
-                            wil::com_ptr_nothrow<IAppxBlockMapBlock> block;
-                            RETURN_IF_FAILED(blocksEnumerator->GetCurrent(&block));
-                            ++countBlocks;
-                            UINT32 blockSizeCompressed{};
-                            RETURN_IF_FAILED(block->GetCompressedSize(&blockSizeCompressed));
-                            sizeCompressed += blockSizeCompressed;
-                            RETURN_IF_FAILED(blocksEnumerator->MoveNext(&hasCurrentBlock));
-                        }
-                        totalSizeCompressed += sizeCompressed;
-                        ++countFiles;
-                        totalBlocks += countBlocks;
-                        PrintFile(name, sizeUncompressed, sizeCompressed, countBlocks);
-                    }
-                    else
-                    {
-                        RETURN_HR_IF_MSG(hr, hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), "%ls not in %ls", name, filename);
-                    }
+                    RETURN_IF_FAILED(ListFileInBlockMap(name, blockMapReader.get(), filename,
+                        countFiles, totalBlocks, totalSizeUncompressed, totalSizeCompressed));
                 }
             }
         }
@@ -3122,39 +3136,8 @@ HRESULT Command_File_List(int argc, wchar_t* argv[])
                 }
                 else
                 {
-                    wil::com_ptr_nothrow<IAppxBlockMapFile> blockMapFile;
-                    const HRESULT hr{ blockMapReader->GetFile(filename, blockMapFile.put()) };
-                    if (SUCCEEDED(hr))
-                    {
-                        std::uint64_t sizeUncompressed{};
-                        RETURN_IF_FAILED(blockMapFile->GetUncompressedSize(&sizeUncompressed));
-                        totalSizeUncompressed += sizeUncompressed;
-
-                        std::uint64_t sizeCompressed{};
-                        wil::com_ptr_nothrow<IAppxBlockMapBlocksEnumerator> blocksEnumerator;
-                        RETURN_IF_FAILED(blockMapFile->GetBlocks(&blocksEnumerator));
-                        std::uint32_t countBlocks{};
-                        BOOL hasCurrentBlock{};
-                        RETURN_IF_FAILED(blocksEnumerator->GetHasCurrent(&hasCurrentBlock));
-                        while (hasCurrentBlock)
-                        {
-                            wil::com_ptr_nothrow<IAppxBlockMapBlock> block;
-                            RETURN_IF_FAILED(blocksEnumerator->GetCurrent(&block));
-                            ++countBlocks;
-                            UINT32 blockSizeCompressed{};
-                            RETURN_IF_FAILED(block->GetCompressedSize(&blockSizeCompressed));
-                            sizeCompressed += blockSizeCompressed;
-                            RETURN_IF_FAILED(blocksEnumerator->MoveNext(&hasCurrentBlock));
-                        }
-                        totalSizeCompressed += sizeCompressed;
-                        ++countFiles;
-                        totalBlocks += countBlocks;
-                        PrintFile(name, sizeUncompressed, sizeCompressed, countBlocks);
-                    }
-                    else
-                    {
-                        RETURN_HR_IF_MSG(hr, hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), "%ls not in %ls", name, filename);
-                    }
+                    RETURN_IF_FAILED(ListFileInBlockMap(name, blockMapReader.get(), filename,
+                        countFiles, totalBlocks, totalSizeUncompressed, totalSizeCompressed));
                 }
             }
         }
