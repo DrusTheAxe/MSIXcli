@@ -2416,18 +2416,110 @@ HRESULT Command_File_Exists(int argc, wchar_t* argv[])
     return exists ? S_OK : S_FALSE;
 }
 
+enum class PromptToReplaceResult
+{
+    Unknown = 0,
+    Yes     = 1,
+    No      = 2,
+    All     = 3,
+    None    = 4,
+    Rename  = 5,
+};
+
+HRESULT PromptToReplace(
+    PCWSTR filename,
+    PromptToReplaceResult& promptResult,
+    wil::unique_process_heap_string& newFilename)
+{
+    for (;;)
+    {
+        wprintf(L"replace %ls? [y]es, [n]o, [A]ll, [N]one, [r]ename: ", filename);
+        fflush(stdout);
+        wil::unique_process_heap_string line;
+        RETURN_IF_FAILED(ReadLine(line));
+        if (line && (line.get()[0] != L'\0') && (line.get()[1] == L'\0'))
+        {
+            switch (line.get()[0])
+            {
+                case L'y':
+                {
+                    promptResult = PromptToReplaceResult::Yes;
+                    return S_OK;
+                }
+                case L'n':
+                {
+                    promptResult = PromptToReplaceResult::No;
+                    return S_OK;
+                }
+                case L'A':
+                {
+                    promptResult = PromptToReplaceResult::All;
+                    return S_OK;
+                }
+                case L'N':
+                {
+                    promptResult = PromptToReplaceResult::None;
+                    return S_OK;
+                }
+                case L'r':
+                {
+                    promptResult = PromptToReplaceResult::Rename;
+                    for (;;)
+                    {
+                        wprintf(L"new name: ");
+                        RETURN_IF_FAILED(ReadLine(line));
+                        if (line.get()[0] != L'\0')
+                        {
+                            newFilename = wistd::move(line);
+                            return S_OK;
+                        }
+                    }
+                }
+                default:
+                {
+                    break;
+                }
+            }
+        }
+        wprintf(L"error:  invalid response [%ls]\n", (line && (line.get()[0] != L'\0')) ? line.get() : L"{ENTER}");
+    }
+
+/*TODO
+
+UNZIP
+replace Microsoft.UI.Composition.OSSupport.dll? [y]es, [n]o, [A]ll, [N]one, [r]ename:  NULL
+
+7z
+Would you like to replace the existing file:
+  Path:     .\Microsoft.UI.Composition.OSSupport.dll
+  Size:     63392 bytes (62 KiB)
+  Modified: 2022-04-28 23:48:14
+with the file from archive:
+  Path:     Microsoft.UI.Composition.OSSupport.dll
+  Size:     63392 bytes (62 KiB)
+  Modified: 2022-04-29 00:48:14
+? (Y)es / (N)o / (A)lways / (S)kip all / A(u)to rename all / (Q)uit?
+
+-aoa — overwrite all existing files without prompting.
+-aos — skip existing files.
+-aou — auto-rename the extracted file (e.g., name.txt ? name_1.txt).
+-aot — auto-rename the existing file instead
+*/
+}
+
 enum class IfExists
 {
     Error = 0,
-    Overwrite = 1,
-    Prompt = 2,
+    Ignore = 1,
+    Overwrite = 2,
+    Prompt = 3,
 };
 
 HRESULT ExtractFile(
     PWSTR name,
     IAppxFile* file,
     PCWSTR output,
-    IfExists ifExists,
+    IfExists& ifExists,
     bool preallocate,
     wil::unique_cotaskmem_array_ptr<wil::unique_cotaskmem_string>& pathsCreated,
     IAppxBlockMapReader* blockMapReader,
@@ -2464,11 +2556,61 @@ HRESULT ExtractFile(
     ULARGE_INTEGER fileSizeAsLargeInteger{};
     fileSizeAsLargeInteger.QuadPart = fileSize;
 
+    wil::unique_process_heap_string renamedNewFilename;
     wil::com_ptr_nothrow<IStream> fileStream;
     RETURN_IF_FAILED(file->GetStream(fileStream.put()));
     wil::com_ptr_nothrow<IStream> outputStream;
     const auto disposition{ ifExists == IfExists::Overwrite ? CREATE_ALWAYS : CREATE_NEW };
-    RETURN_IF_FAILED(msixcli::StreamOverFile::CreateWriter(outputStream.put(), filename, disposition));
+    const auto hr{ LOG_IF_FAILED_MSG(msixcli::StreamOverFile::CreateWriter(outputStream.put(), filename, disposition), "%ls", filename) };
+    if (FAILED(hr))
+    {
+        if ((ifExists == IfExists::Ignore) && (hr == HRESULT_FROM_WIN32(ERROR_FILE_EXISTS)))
+        {
+            return S_OK;
+        }
+        else if (ifExists == IfExists::Prompt)
+        {
+            auto promptResult{ PromptToReplaceResult::Unknown };
+            wil::unique_process_heap_string newFilename;
+            RETURN_IF_FAILED(PromptToReplace(filename, promptResult, newFilename));
+            switch (promptResult)
+            {
+                case PromptToReplaceResult::Yes:
+                {
+                    RETURN_IF_FAILED_MSG(msixcli::StreamOverFile::CreateWriter(outputStream.put(), filename, CREATE_ALWAYS), "%ls", filename);
+                    break;
+                }
+                case PromptToReplaceResult::No:
+                {
+                    return S_OK;
+                }
+                case PromptToReplaceResult::All:
+                {
+                    ifExists = IfExists::Overwrite;
+                    RETURN_IF_FAILED_MSG(msixcli::StreamOverFile::CreateWriter(outputStream.put(), filename, CREATE_ALWAYS), "%ls", filename);
+                    break;
+                }
+                case PromptToReplaceResult::None:
+                {
+                    ifExists = IfExists::Ignore;
+                    return S_OK;
+                }
+                case PromptToReplaceResult::Rename:
+                {
+                    renamedNewFilename = wistd::move(newFilename);
+                    filename = renamedNewFilename.get();
+                    wprintf(L"  extracting %ls\n", filename);
+                    RETURN_IF_FAILED_MSG(msixcli::StreamOverFile::CreateWriter(outputStream.put(), filename, CREATE_NEW), "%ls", filename);
+                    break;
+                }
+                default: RETURN_HR_MSG(E_UNEXPECTED, "%d %ls", promptResult, filename);
+            }
+        }
+        else
+        {
+            RETURN_HR(hr);
+        }
+    }
     if (preallocate)
     {
         RETURN_IF_FAILED(outputStream->SetSize(fileSizeAsLargeInteger));
@@ -2652,6 +2794,10 @@ HRESULT Command_File_Extract(int argc, wchar_t* argv[])
         else if (CompareStringOrdinal(arg, -1, L"--if-exists=error", -1, FALSE) == CSTR_EQUAL)
         {
             ifExists = IfExists::Error;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--if-exists=ignore", -1, FALSE) == CSTR_EQUAL)
+        {
+            ifExists = IfExists::Ignore;
         }
         else if (CompareStringOrdinal(arg, -1, L"--if-exists=overwrite", -1, FALSE) == CSTR_EQUAL)
         {
