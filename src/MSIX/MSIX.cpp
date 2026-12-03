@@ -2517,12 +2517,10 @@ enum class IfExists
 
 HRESULT CreateStream(
     PCWSTR filename,
-    IfExists ifExists,
-    _COM_Outptr_ IStream** outputStream,
-    IfExists& futureIfExists)
+    IfExists& ifExists,
+    _COM_Outptr_ IStream** outputStream)
 {
     *outputStream = nullptr;
-    futureIfExists = ifExists;
 
     wil::unique_process_heap_string renamedNewFilename;
     auto disposition{ ifExists == IfExists::Overwrite ? CREATE_ALWAYS : CREATE_NEW };
@@ -2556,12 +2554,12 @@ HRESULT CreateStream(
                 case PromptToReplaceResult::All:
                 {
                     disposition = CREATE_ALWAYS;
-                    futureIfExists = IfExists::Overwrite;
+                    ifExists = IfExists::Overwrite;
                     break;
                 }
                 case PromptToReplaceResult::None:
                 {
-                    futureIfExists = IfExists::Ignore;
+                    ifExists = IfExists::Ignore;
                     return S_OK;
                 }
                 case PromptToReplaceResult::Rename:
@@ -2590,6 +2588,7 @@ HRESULT ExtractFile(
     bool preallocate,
     wil::unique_cotaskmem_array_ptr<wil::unique_cotaskmem_string>& pathsCreated,
     IAppxBlockMapReader* blockMapReader,
+    std::uint32_t& totalFiles,
     std::uint32_t* totalBlocks,
     std::uint64_t* totalSizeUncompressed,
     std::uint64_t* totalSizeCompressed,
@@ -2623,11 +2622,11 @@ HRESULT ExtractFile(
     ULARGE_INTEGER fileSizeAsLargeInteger{};
     fileSizeAsLargeInteger.QuadPart = fileSize;
 
-    IfExists futureIfExists{};
     wil::com_ptr_nothrow<IStream> outputStream;
-    RETURN_IF_FAILED(CreateStream(filename, ifExists, outputStream.put(), futureIfExists));
+    RETURN_IF_FAILED(CreateStream(filename, ifExists, outputStream.put()));
     if (!outputStream)
     {
+        wprintf(L"  skipping %ls\n", filename);
         return S_OK;
     }
 
@@ -2697,16 +2696,19 @@ HRESULT ExtractFile(
         }
     }
 
+    ++totalFiles;
+
     return S_OK;
 }
 
 HRESULT ExtractFile(
     IAppxFile* file,
     PCWSTR output,
-    IfExists ifExists,
+    IfExists& ifExists,
     bool preallocate,
     wil::unique_cotaskmem_array_ptr<wil::unique_cotaskmem_string>& pathsCreated,
     IAppxBlockMapReader* blockMapReader,
+    std::uint32_t& totalFiles,
     std::uint32_t* totalBlocks,
     std::uint64_t* totalSizeUncompressed,
     std::uint64_t* totalSizeCompressed,
@@ -2728,7 +2730,7 @@ HRESULT ExtractFile(
     }
 
     RETURN_IF_FAILED(ExtractFile(name.get(), file, output, ifExists, preallocate, pathsCreated,
-                                 blockMapReader, totalBlocks, totalSizeUncompressed, totalSizeCompressed,
+                                 blockMapReader, totalFiles, totalBlocks, totalSizeUncompressed, totalSizeCompressed,
                                  totalSizeUncompressedNoCompressedSize));
     return S_OK;
 }
@@ -2736,7 +2738,7 @@ HRESULT ExtractFile(
 HRESULT ExtractFiles(
     IAppxFilesEnumerator* payloadFiles,
     PCWSTR output,
-    IfExists ifExists,
+    IfExists& ifExists,
     bool preallocate,
     wil::unique_cotaskmem_array_ptr<wil::unique_cotaskmem_string>& pathsCreated,
     IAppxBlockMapReader* blockMapReader,
@@ -2755,9 +2757,8 @@ HRESULT ExtractFiles(
         wil::com_ptr_nothrow<IAppxFile> file;
         RETURN_IF_FAILED(payloadFiles->GetCurrent(file.put()));
         RETURN_IF_FAILED(ExtractFile(file.get(), output, ifExists, preallocate, pathsCreated,
-                                     blockMapReader, totalBlocks, totalSizeUncompressed, totalSizeCompressed,
+                                     blockMapReader, countFiles, totalBlocks, totalSizeUncompressed, totalSizeCompressed,
                                      totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
-        ++countFiles;
 
         RETURN_IF_FAILED(payloadFiles->MoveNext(&hasCurrent));
     }
@@ -2948,16 +2949,15 @@ HRESULT Command_File_Extract(int argc, wchar_t* argv[])
                     if ((type == APPX_FOOTPRINT_FILE_TYPE_BLOCKMAP) || (type == APPX_FOOTPRINT_FILE_TYPE_SIGNATURE) || (type == APPX_FOOTPRINT_FILE_TYPE_CODEINTEGRITY))
                     {
                         RETURN_IF_FAILED(ExtractFile(footprintFile.get(), output, ifExists, preallocate, pathsCreated,
-                                                     nullptr, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
+                                                     nullptr, countFiles, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
                                                      &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
                     }
                     else
                     {
                         RETURN_IF_FAILED(ExtractFile(footprintFile.get(), output, ifExists, preallocate, pathsCreated,
-                                                     blockMapReader.get(), &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
+                                                     blockMapReader.get(), countFiles, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
                                                      &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
                     }
-                    ++countFiles;
                 }
                 else
                 {
@@ -2990,16 +2990,15 @@ HRESULT Command_File_Extract(int argc, wchar_t* argv[])
                     if ((type == APPX_BUNDLE_FOOTPRINT_FILE_TYPE_BLOCKMAP) || (type == APPX_BUNDLE_FOOTPRINT_FILE_TYPE_SIGNATURE))
                     {
                         RETURN_IF_FAILED(ExtractFile(footprintFile.get(), output, ifExists, preallocate, pathsCreated,
-                                                     nullptr, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
+                                                     nullptr, countFiles, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
                                                      &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
                     }
                     else
                     {
                         RETURN_IF_FAILED(ExtractFile(footprintFile.get(), output, ifExists, preallocate, pathsCreated,
-                                                     blockMapReader.get(), &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
+                                                     blockMapReader.get(), countFiles, &totalBlocks, &totalSizeUncompressed, &totalSizeCompressed,
                                                      &totalSizeUncompressedNoCompressedSize, globInclude, globExclude));
                     }
-                    ++countFiles;
                 }
                 else
                 {
