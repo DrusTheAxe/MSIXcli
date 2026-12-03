@@ -3672,11 +3672,7 @@ HRESULT Command_File(int argc, wchar_t* argv[])
     }
 
     PCWSTR command{ argv[2] };
-    if (CompareStringOrdinal(command, -1, L"create", -1, FALSE) == CSTR_EQUAL)
-    {
-        //TODO RETURN_IF_FAILED(Command_File_Create(argc, argv));
-    }
-    else if (CompareStringOrdinal(command, -1, L"exists", -1, FALSE) == CSTR_EQUAL)
+    if (CompareStringOrdinal(command, -1, L"exists", -1, FALSE) == CSTR_EQUAL)
     {
         RETURN_IF_FAILED(Command_File_Exists(argc, argv));
     }

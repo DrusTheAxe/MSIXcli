@@ -94,7 +94,6 @@ constexpr PCWSTR help_Command_File{
     L"  -?, -h, --help        Show command line help\n"
     L"\n"
     L"Commands:\n"
-    L"  create <FILE>               Create a package\n"
     L"  exists <FILE*>              Check if a file exists in a package\n"
     L"  extract <FILE*>             Extract files in a package\n"
     L"  list <FILE*>                Display files in a package\n"
@@ -103,30 +102,6 @@ constexpr PCWSTR help_Command_File{
     L"Arguments:\n"
     L"  <FILE> = file\n"
     L"  <FILE*> = file or URI\n"
-};
-
-constexpr PCWSTR help_Command_File_Create{
-    L"Description:\n"
-    L"  Create a package file\n"
-    L"\n"
-    L"Usage:\n"
-    L"  " MSIX_EXE_NAME L" file create <FILE> [options] [GLOB...]\n"
-    L"\n"
-    L"Options:\n"
-    L"  --exclude=<PATTERN>            Exclude files matching PATTERN (*,? wildcards)\n"
-    L"  --if-exists=<IFEXISTS>         Behavior when output file exists\n"
-    L"  --glob=<PATTERN>               Add files matching PATTERN (*,? wildcards)\n"
-    L"  --no-summary                   Do not display summary information\n"
-    L"  --output=<PATH>                Path to write files\n"
-    L"  --                             End option processing\n"
-    L"  --benchmark                    Display elapsed time\n"
-    L"  -nologo, --no-logo             Do not display startup banner or copyright message\n"
-    L"  -?, -h, --help                 Show command line help\n"
-    L"\n"
-    L"Arguments:\n"
-    L"  <FILE> = The package file\n"
-    L"  [GLOB...] = One or more patterns, same as '--glob=GLOB'\n"
-    L"  <IFEXISTS> = error|overwrite|ignore|prompt (default=error)\n"
 };
 
 constexpr PCWSTR help_Command_File_Exists{
