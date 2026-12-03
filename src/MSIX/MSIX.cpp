@@ -2515,6 +2515,73 @@ enum class IfExists
     Prompt = 3,
 };
 
+HRESULT CreateStream(
+    PCWSTR filename,
+    IfExists ifExists,
+    _COM_Outptr_ IStream** outputStream,
+    IfExists& futureIfExists)
+{
+    *outputStream = nullptr;
+    futureIfExists = ifExists;
+
+    wil::unique_process_heap_string renamedNewFilename;
+    auto disposition{ ifExists == IfExists::Overwrite ? CREATE_ALWAYS : CREATE_NEW };
+    for (;;)
+    {
+        const auto hr{ LOG_IF_FAILED_MSG(msixcli::StreamOverFile::CreateWriter(outputStream, filename, disposition), "%ls", filename) };
+        if (SUCCEEDED(hr))
+        {
+            return S_OK;
+        }
+        else if ((ifExists == IfExists::Ignore) && (hr == HRESULT_FROM_WIN32(ERROR_FILE_EXISTS)))
+        {
+            return S_OK;
+        }
+        else if (ifExists == IfExists::Prompt)
+        {
+            auto promptResult{ PromptToReplaceResult::Unknown };
+            wil::unique_process_heap_string newFilename;
+            RETURN_IF_FAILED(PromptToReplace(filename, promptResult, newFilename));
+            switch (promptResult)
+            {
+                case PromptToReplaceResult::Yes:
+                {
+                    disposition = CREATE_ALWAYS;
+                    break;
+                }
+                case PromptToReplaceResult::No:
+                {
+                    return S_OK;
+                }
+                case PromptToReplaceResult::All:
+                {
+                    disposition = CREATE_ALWAYS;
+                    futureIfExists = IfExists::Overwrite;
+                    break;
+                }
+                case PromptToReplaceResult::None:
+                {
+                    futureIfExists = IfExists::Ignore;
+                    return S_OK;
+                }
+                case PromptToReplaceResult::Rename:
+                {
+                    renamedNewFilename = wistd::move(newFilename);
+                    filename = renamedNewFilename.get();
+                    wprintf(L"  extracting %ls\n", filename);
+                    disposition = CREATE_NEW;
+                    break;
+                }
+                default: RETURN_HR_MSG(E_UNEXPECTED, "%d %ls", promptResult, filename);
+            }
+        }
+        else
+        {
+            RETURN_HR(hr);
+        }
+    }
+}
+
 HRESULT ExtractFile(
     PWSTR name,
     IAppxFile* file,
@@ -2556,61 +2623,17 @@ HRESULT ExtractFile(
     ULARGE_INTEGER fileSizeAsLargeInteger{};
     fileSizeAsLargeInteger.QuadPart = fileSize;
 
-    wil::unique_process_heap_string renamedNewFilename;
+    IfExists futureIfExists{};
+    wil::com_ptr_nothrow<IStream> outputStream;
+    RETURN_IF_FAILED(CreateStream(filename, ifExists, outputStream.put(), futureIfExists));
+    if (!outputStream)
+    {
+        return S_OK;
+    }
+
     wil::com_ptr_nothrow<IStream> fileStream;
     RETURN_IF_FAILED(file->GetStream(fileStream.put()));
-    wil::com_ptr_nothrow<IStream> outputStream;
-    const auto disposition{ ifExists == IfExists::Overwrite ? CREATE_ALWAYS : CREATE_NEW };
-    const auto hr{ LOG_IF_FAILED_MSG(msixcli::StreamOverFile::CreateWriter(outputStream.put(), filename, disposition), "%ls", filename) };
-    if (FAILED(hr))
-    {
-        if ((ifExists == IfExists::Ignore) && (hr == HRESULT_FROM_WIN32(ERROR_FILE_EXISTS)))
-        {
-            return S_OK;
-        }
-        else if (ifExists == IfExists::Prompt)
-        {
-            auto promptResult{ PromptToReplaceResult::Unknown };
-            wil::unique_process_heap_string newFilename;
-            RETURN_IF_FAILED(PromptToReplace(filename, promptResult, newFilename));
-            switch (promptResult)
-            {
-                case PromptToReplaceResult::Yes:
-                {
-                    RETURN_IF_FAILED_MSG(msixcli::StreamOverFile::CreateWriter(outputStream.put(), filename, CREATE_ALWAYS), "%ls", filename);
-                    break;
-                }
-                case PromptToReplaceResult::No:
-                {
-                    return S_OK;
-                }
-                case PromptToReplaceResult::All:
-                {
-                    ifExists = IfExists::Overwrite;
-                    RETURN_IF_FAILED_MSG(msixcli::StreamOverFile::CreateWriter(outputStream.put(), filename, CREATE_ALWAYS), "%ls", filename);
-                    break;
-                }
-                case PromptToReplaceResult::None:
-                {
-                    ifExists = IfExists::Ignore;
-                    return S_OK;
-                }
-                case PromptToReplaceResult::Rename:
-                {
-                    renamedNewFilename = wistd::move(newFilename);
-                    filename = renamedNewFilename.get();
-                    wprintf(L"  extracting %ls\n", filename);
-                    RETURN_IF_FAILED_MSG(msixcli::StreamOverFile::CreateWriter(outputStream.put(), filename, CREATE_NEW), "%ls", filename);
-                    break;
-                }
-                default: RETURN_HR_MSG(E_UNEXPECTED, "%d %ls", promptResult, filename);
-            }
-        }
-        else
-        {
-            RETURN_HR(hr);
-        }
-    }
+
     if (preallocate)
     {
         RETURN_IF_FAILED(outputStream->SetSize(fileSizeAsLargeInteger));
@@ -2996,11 +3019,12 @@ HRESULT Command_File_Extract(int argc, wchar_t* argv[])
 
     if (summary)
     {
-        const std::uint32_t ratio{
+        const std::uint32_t rawRatio{
             (totalSizeCompressed == 0) || (totalSizeUncompressed == 0) ?
                 0u :
                 static_cast<std::uint32_t>((totalSizeCompressed * 100 + (totalSizeCompressed - 1)) / totalSizeUncompressed)
         };
+        const auto ratio{ rawRatio == 100 ? 99 : rawRatio };
         wprintf(L"\n"
                 L"Files     : %u\n"
                 L"Blocks    : %u\n"
