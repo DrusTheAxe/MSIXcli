@@ -1084,6 +1084,113 @@ void PrintPackages(
     }
 }
 
+constexpr PCWSTR ToString(
+    ABI::Windows::Management::Deployment::PackageInstallState packageInstallState)
+{
+    switch (packageInstallState)
+    {
+        case ABI::Windows::Management::Deployment::PackageInstallState_NotInstalled: return L"NotInstalled";
+        case ABI::Windows::Management::Deployment::PackageInstallState_Staged:       return L"Staged";
+        case ABI::Windows::Management::Deployment::PackageInstallState_Installed:    return L"Installed";
+        case ABI::Windows::Management::Deployment::PackageInstallState_Paused:       return L"Paused";
+        default: return nullptr;
+    }
+}
+
+void PrintPackageUsers(
+    ABI::Windows::Foundation::Collections::IIterable<ABI::Windows::Management::Deployment::PackageUserInformation*>* values)
+{
+    wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IIterator<ABI::Windows::Management::Deployment::PackageUserInformation*>> valuesIterator;
+    HRESULT hr{ LOG_IF_FAILED(values->First(&valuesIterator)) };
+    if (FAILED(hr))
+    {
+        PrintPackageKeyValueError(L"    ", hr);
+        return;
+    }
+
+    boolean hasCurrent{};
+    hr = LOG_IF_FAILED(valuesIterator->get_HasCurrent(&hasCurrent));
+    if (FAILED(hr))
+    {
+        PrintPackageKeyValueError(L"    ", hr);
+        return;
+    }
+
+    while (hasCurrent)
+    {
+        wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageUserInformation> packageUserInformation;
+        hr = LOG_IF_FAILED(valuesIterator->get_Current(wil::out_param(packageUserInformation)));
+        if (FAILED(hr))
+        {
+            PrintPackageKeyValueError(L"    ", hr);
+            break;
+        }
+        ABI::Windows::Management::Deployment::PackageInstallState installState{};
+        hr = LOG_IF_FAILED(packageUserInformation->get_InstallState(&installState));
+        if (FAILED(hr))
+        {
+            PrintPackageKeyValueError(L"    ", hr);
+            break;
+        }
+        PCWSTR installStateAsString{ ToString(installState) };
+        wil::unique_hstring userSecurityIdAsHString;
+        hr = LOG_IF_FAILED(packageUserInformation->get_UserSecurityId(wil::out_param(userSecurityIdAsHString)));
+        if (FAILED(hr))
+        {
+            PrintPackageKeyValueError(L"    ", hr);
+            break;
+        }
+        PCWSTR userSecurityIdAsString{ WindowsGetStringRawBuffer(userSecurityIdAsHString.get(), nullptr) };
+        wil::unique_any_psid sid;
+        wil::unique_cotaskmem_ptr<WCHAR[]> name;
+        wil::unique_cotaskmem_ptr<WCHAR[]> domainName;
+        hr = LOG_IF_WIN32_BOOL_FALSE(::ConvertStringSidToSidW(userSecurityIdAsString, wil::out_param(sid)));
+        if (SUCCEEDED(hr))
+        {
+            DWORD nameCharCount{};
+            DWORD domainNameCharCount{};
+            SID_NAME_USE sidType{};
+            hr = LOG_IF_WIN32_BOOL_FALSE(::LookupAccountSidW(nullptr, sid.get(), nullptr, &nameCharCount, nullptr, &domainNameCharCount, &sidType));
+            if (SUCCEEDED(hr))
+            {
+                name = wistd::move(wil::make_unique_cotaskmem_nothrow<WCHAR[]>(nameCharCount));
+                domainName = wistd::move(wil::make_unique_cotaskmem_nothrow<WCHAR[]>(domainNameCharCount));
+                if (!name || !domainName)
+                {
+                    hr = LOG_HR(E_OUTOFMEMORY);
+                }
+                if (SUCCEEDED(hr))
+                {
+                    hr = LOG_IF_WIN32_BOOL_FALSE(::LookupAccountSidW(nullptr, sid.get(), name.get(), &nameCharCount, domainName.get(), &domainNameCharCount, &sidType));
+                }
+            }
+        }
+        if (SUCCEEDED(hr))
+        {
+            if (domainName && (domainName.get()[0] != L'\0'))
+            {
+                wprintf(L"    %-26ls : %ls [%ls\\%ls]\n", installStateAsString ? installStateAsString : L"???", userSecurityIdAsString, domainName.get(), name.get());
+            }
+            else
+            {
+                wprintf(L"    %-26ls : %ls [%ls]\n", installStateAsString ? installStateAsString : L"???", userSecurityIdAsString, name.get());
+            }
+        }
+        else
+        {
+            wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
+            wprintf(L"    %-26ls : %ls [%ls]\n", installStateAsString ? installStateAsString : L"???", userSecurityIdAsString, message.get());
+        }
+
+        hr = LOG_IF_FAILED(valuesIterator->MoveNext(&hasCurrent));
+        if (FAILED(hr))
+        {
+            PrintPackageKeyValueError(L"    ", hr);
+            break;
+        }
+    }
+}
+
 void PrintPackageRelated(
     PCWSTR key,
     ABI::Windows::ApplicationModel::IPackage9* package9,
@@ -1151,6 +1258,7 @@ void PrintPackage(
     ABI::Windows::ApplicationModel::IPackageId* packageId,
     const bool localTimeZone,
     PCWSTR user = nullptr,
+    ABI::Windows::Management::Deployment::IPackageManager* packageManager = nullptr,
     ABI::Windows::Management::Deployment::IPackageManager9* packageManager9 = nullptr,
     ABI::Windows::Management::Deployment::IPackageManager12* packageManager12 = nullptr,
     DependencyType dependencies = DependencyType::None,
@@ -1342,6 +1450,22 @@ void PrintPackage(
         else
         {
             PrintPackageValue(L"    RemovalPending", LOG_IF_FAILED(packageManager12->IsPackageRemovalPending(packageFullNameHString.get(), &boolean)), boolean);
+        }
+    }
+
+    bool isElevated{};
+    if (SUCCEEDED_LOG(wil::security::is_elevated(isElevated)) && isElevated)
+    {
+        wprintf(L"Users\n");
+        wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IIterable<ABI::Windows::Management::Deployment::PackageUserInformation*>> packageUserInformations;
+        hr = packageManager->FindUsers(packageFullNameHString.get(), packageUserInformations.put());
+        if (FAILED(hr))
+        {
+            PrintPackageKeyValueError(L"    ", hr);
+        }
+        else
+        {
+            PrintPackageUsers(packageUserInformations.get());
         }
     }
 
@@ -4644,6 +4768,7 @@ HRESULT Command_Package_List(int argc, wchar_t* argv[])
     std::uint32_t countDisplayed{};
 
     wil::com_ptr_nothrow<IInspectable> inspectablePackageManager;
+    wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager> packageManager;
     wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IIterable<ABI::Windows::ApplicationModel::Package*>> iterablePackages;
     {
         RETURN_IF_FAILED(ActivateInstance(inspectablePackageManager, RuntimeClass_Windows_Management_Deployment_PackageManager));
@@ -4654,7 +4779,6 @@ HRESULT Command_Package_List(int argc, wchar_t* argv[])
             // No user context i.e. all packages on the machine
             if (packageTypes == ABI::Windows::Management::Deployment::PackageTypes_None)
             {
-                wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager> packageManager;
                 RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager.put()));
                 RETURN_IF_FAILED(packageManager->FindPackages(iterablePackages.put()));
             }
@@ -4673,7 +4797,6 @@ HRESULT Command_Package_List(int argc, wchar_t* argv[])
             RETURN_IF_FAILED(wil::to_hstring_reference(user ? user : L"", userHeader, userHString));
             if (packageTypes == ABI::Windows::Management::Deployment::PackageTypes_None)
             {
-                wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager> packageManager;
                 RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager.put()));
                 RETURN_IF_FAILED(packageManager->FindPackagesByUserSecurityId(userHString, iterablePackages.put()));
             }
@@ -4900,6 +5023,10 @@ HRESULT Command_Package_List(int argc, wchar_t* argv[])
             RETURN_IF_FAILED(PackageX::Make(package.get(), packageX));
             wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager9> packageManager9;
             wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager12> packageManager12;
+            if (!packageManager)
+            {
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager.put()));
+            }
             HRESULT hr{ LOG_IF_FAILED(inspectablePackageManager.query_to(&packageManager9)) };
             if (SUCCEEDED(hr))
             {
@@ -4909,7 +5036,8 @@ HRESULT Command_Package_List(int argc, wchar_t* argv[])
             {
                 hr = S_OK;
             }
-            PrintPackage(packageX, packageId.get(), timeZoneIsLocal, user, packageManager9.get(), packageManager12.get(), dependencies, references,
+            PrintPackage(packageX, packageId.get(), timeZoneIsLocal, user, packageManager.get(), packageManager9.get(), packageManager12.get(),
+                         dependencies, references,
                          findRelatedPackagesOptions_Dependencies_Frameworks.get(), findRelatedPackagesOptions_Dependencies_HostRuntimes.get(),
                          findRelatedPackagesOptions_Dependencies_Optionals.get(), findRelatedPackagesOptions_Dependencies_Resources.get(),
                          findRelatedPackagesOptions_References_Frameworks.get(), findRelatedPackagesOptions_References_HostRuntimes.get(),
