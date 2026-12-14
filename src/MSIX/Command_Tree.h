@@ -9,6 +9,11 @@
 
 constexpr PCWSTR command_Tree_message_ascii{
     MSIX_EXE_NAME L"\n"
+    L"+--app\n"
+    L"|  +--activate\n"
+    L"|  +--exists\n"
+    L"|  +--list\n"
+    L"|  +--run\n"
     L"+--certificate\n"
     L"|  +--add" MSIXADMIN_ELEVATION L"\n"
     L"|  +--exists" MSIXADMIN_ELEVATION L"\n"
@@ -57,6 +62,11 @@ constexpr PCWSTR command_Tree_message_ascii{
 
 constexpr PCWSTR command_Tree_message_utf16{
     MSIX_EXE_NAME L"\n"
+    L"\u251C\u2500\u2500app\n"
+    L"\u2502  \u251C\u2500\u2500activate\n"
+    L"\u2502  \u251C\u2500\u2500exists\n"
+    L"\u2502  \u251C\u2500\u2500list\n"
+    L"\u2502  \u2514\u2500\u2500run\n"
     L"\u251C\u2500\u2500certificate\n"
     L"\u2502  \u251C\u2500\u2500add" MSIXADMIN_ELEVATION L"\n"
     L"\u2502  \u251C\u2500\u2500exists" MSIXADMIN_ELEVATION L"\n"

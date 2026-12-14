@@ -263,6 +263,82 @@ private:
     wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackage9> m_package9;
 };
 
+HRESULT ToPackageType(
+    PackageX& package,
+    ABI::Windows::Management::Deployment::PackageTypes& packageType)
+{
+    boolean value{};
+    RETURN_IF_FAILED(package->get_IsFramework(&value));
+    if (value)
+    {
+        packageType = ABI::Windows::Management::Deployment::PackageTypes_Framework;
+        return S_OK;
+    }
+
+    RETURN_IF_FAILED(package.package2()->get_IsResourcePackage(&value));
+    if (value)
+    {
+        packageType = ABI::Windows::Management::Deployment::PackageTypes_Resource;
+        return S_OK;
+    }
+
+    RETURN_IF_FAILED(package.package4()->get_IsOptional(&value));
+    if (value)
+    {
+        packageType = ABI::Windows::Management::Deployment::PackageTypes_Optional;
+        return S_OK;
+    }
+
+    RETURN_IF_FAILED(package.package2()->get_IsBundle(&value));
+    if (value)
+    {
+        packageType = ABI::Windows::Management::Deployment::PackageTypes_Bundle;
+        return S_OK;
+    }
+
+    packageType = ABI::Windows::Management::Deployment::PackageTypes_Main;
+    return S_OK;
+}
+
+constexpr auto PackageTypes_Error{ ABI::Windows::Management::Deployment::PackageTypes_Xap };
+ABI::Windows::Management::Deployment::PackageTypes ToPackageTypes(PCWSTR string)
+{
+    auto packageTypes{ ABI::Windows::Management::Deployment::PackageTypes_None };
+    for (auto c = *string; c != L'\0'; c = *++string)
+    {
+        if (c == L'*')
+        {
+            return ABI::Windows::Management::Deployment::PackageTypes_All;
+        }
+        else if (c == L'm')
+        {
+            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Main;
+        }
+        else if (c == L'f')
+        {
+            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Framework;
+        }
+        else if (c == L'r')
+        {
+            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Resource;
+        }
+        else if (c == L'b')
+        {
+            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Bundle;
+        }
+        else if (c == L'o')
+        {
+            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Optional;
+        }
+        else
+        {
+            // Invalid
+            return PackageTypes_Error;
+        }
+    }
+    return packageTypes;
+}
+
 void PrintPackageError(PCWSTR prefix, HRESULT hr)
 {
     wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
@@ -325,6 +401,17 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, const wil::unique_hstring& value)
     {
         PrintPackageValue(key, hr, WindowsGetStringRawBuffer(value.get(), nullptr));
     }
+}
+
+HRESULT TryParseInteger(PCWSTR value, std::uint32_t& integer, PCWSTR& endOfParse)
+{
+    wchar_t* endOfString{};
+    const auto n{ wcstoul(value, &endOfString, 10) };
+    RETURN_HR_IF(E_INVALIDARG, (errno != 0));
+    RETURN_HR_IF(E_INVALIDARG, n > UINT32_MAX);
+    integer = static_cast<std::uint32_t>(n);
+    endOfParse = endOfString;
+    return S_OK;
 }
 
 HRESULT TryParseInteger(PCWSTR value, std::uint16_t& integer, PCWSTR& endOfParse)
@@ -513,43 +600,6 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, const ABI::Windows::Management::D
         PCWSTR packageType{ ToString(value) };
         wprintf(L"%-30ls : %ls\n", key, packageType);
     }
-}
-
-HRESULT ToPackageType(
-    PackageX& package,
-    ABI::Windows::Management::Deployment::PackageTypes& packageType)
-{
-    boolean value{};
-    RETURN_IF_FAILED(package->get_IsFramework(&value));
-    if (value)
-    {
-        packageType = ABI::Windows::Management::Deployment::PackageTypes_Framework;
-        return S_OK;
-    }
-
-    RETURN_IF_FAILED(package.package2()->get_IsResourcePackage(&value));
-    if (value)
-    {
-        packageType = ABI::Windows::Management::Deployment::PackageTypes_Resource;
-        return S_OK;
-    }
-
-    RETURN_IF_FAILED(package.package4()->get_IsOptional(&value));
-    if (value)
-    {
-        packageType = ABI::Windows::Management::Deployment::PackageTypes_Optional;
-        return S_OK;
-    }
-
-    RETURN_IF_FAILED(package.package2()->get_IsBundle(&value));
-    if (value)
-    {
-        packageType = ABI::Windows::Management::Deployment::PackageTypes_Bundle;
-        return S_OK;
-    }
-
-    packageType = ABI::Windows::Management::Deployment::PackageTypes_Main;
-    return S_OK;
 }
 
 enum class DependencyType
@@ -1799,6 +1849,7 @@ HRESULT ShowLogo()
                 L"  " MSIX_EXE_NAME L" <command> [arguments]\n"
                 L"\n"
                 L"Commands:\n"
+                L"  app          Application management\n"
                 L"  certificate  Certificate management\n"
                 L"  file         Package file operations\n"
                 L"  help         Help system\n"
@@ -1822,6 +1873,933 @@ void HelpIf(PCWSTR arg, PCWSTR help = nullptr)
     {
         Help(help);
     }
+}
+
+enum class Architecture
+{
+    None    = 0,
+    Arm64   = 0x0001,
+    X64     = 0x0002,
+    X86     = 0x0004,
+    Neutral = 0x0008,
+    Unknown = 0x0010,
+};
+DEFINE_ENUM_FLAG_OPERATORS(Architecture)
+
+HRESULT ToArchitectures(
+    PCWSTR string,
+    Architecture& architectures)
+{
+    architectures = Architecture::None;
+
+    RETURN_HR_IF_NULL(E_INVALIDARG, string);
+
+    for (PCWSTR s = string; *s != L'\0'; ++s)
+    {
+        if (*s == L'*')
+        {
+            WI_SetAllFlags(architectures, Architecture::Arm64 |
+                                          Architecture::X64 |
+                                          Architecture::X86 |
+                                          Architecture::Neutral |
+                                          Architecture::Unknown);
+        }
+        else if (*s == L'a')
+        {
+            WI_SetFlag(architectures, Architecture::Arm64);
+        }
+        else if (*s == L'6')
+        {
+            WI_SetFlag(architectures, Architecture::X64);
+        }
+        else if (*s == L'8')
+        {
+            WI_SetFlag(architectures, Architecture::X86);
+        }
+        else if (*s == L'n')
+        {
+            WI_SetFlag(architectures, Architecture::Neutral);
+        }
+        else if (*s == L'u')
+        {
+            WI_SetFlag(architectures, Architecture::Unknown);
+        }
+        else
+        {
+            UnknownArgument(string);
+        }
+    }
+    return S_OK;
+}
+
+Architecture ToArchitecture(
+    PCWSTR architecture)
+{
+    if (CompareStringOrdinal(architecture, -1, L"arm64", -1, FALSE) == CSTR_EQUAL)
+    {
+        return Architecture::Arm64;
+    }
+    else if (CompareStringOrdinal(architecture, -1, L"x64", -1, FALSE) == CSTR_EQUAL)
+    {
+        return Architecture::X64;
+    }
+    else if (CompareStringOrdinal(architecture, -1, L"x86", -1, FALSE) == CSTR_EQUAL)
+    {
+        return Architecture::X86;
+    }
+    else if (CompareStringOrdinal(architecture, -1, L"neutral", -1, FALSE) == CSTR_EQUAL)
+    {
+        return Architecture::Neutral;
+    }
+    else
+    {
+        return Architecture::Unknown;
+    }
+}
+
+constexpr Architecture ToArchitecture(
+    ABI::Windows::System::ProcessorArchitecture processorArchitecture)
+{
+    switch (processorArchitecture)
+    {
+        case ABI::Windows::System::ProcessorArchitecture_Arm64:   return Architecture::Arm64;
+        case ABI::Windows::System::ProcessorArchitecture_X64:     return Architecture::X64;
+        case ABI::Windows::System::ProcessorArchitecture_X86:     return Architecture::X86;
+        case ABI::Windows::System::ProcessorArchitecture_Neutral: return Architecture::Neutral;
+        default: return Architecture::Unknown;
+    }
+}
+
+std::uint32_t ToWin32ProcessorArchitecture(
+    PCWSTR architecture)
+{
+    if (CompareStringOrdinal(architecture, -1, L"arm64", -1, FALSE) == CSTR_EQUAL)
+    {
+        return PROCESSOR_ARCHITECTURE_ARM64;
+    }
+    else if (CompareStringOrdinal(architecture, -1, L"x64", -1, FALSE) == CSTR_EQUAL)
+    {
+        return PROCESSOR_ARCHITECTURE_AMD64;
+    }
+    else if (CompareStringOrdinal(architecture, -1, L"x86", -1, FALSE) == CSTR_EQUAL)
+    {
+        return PROCESSOR_ARCHITECTURE_INTEL;
+    }
+    else if (CompareStringOrdinal(architecture, -1, L"neutral", -1, FALSE) == CSTR_EQUAL)
+    {
+        return PROCESSOR_ARCHITECTURE_NEUTRAL;
+    }
+    else
+    {
+        return PROCESSOR_ARCHITECTURE_UNKNOWN;
+    }
+}
+
+HRESULT Command_App_Activate(int argc, wchar_t* argv[])
+{
+    constexpr auto help_string{ help_Command_App_Activate };
+
+    bool errorUI{ true };
+    bool logo{ true };
+    bool splashScreen{ true };
+    bool prelaunch{};
+    bool summary{ true };
+    std::uint32_t waitTimeout{};
+
+    int argn{ 3 };
+    for (; argn < argc; ++argn)
+    {
+        PCWSTR arg{ argv[argn] };
+        HelpIf(arg, help_string);
+        if (CompareStringOrdinal(arg, -1, L"--no-error-ui", -1, FALSE) == CSTR_EQUAL)
+        {
+            errorUI = false;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--no-summary", -1, FALSE) == CSTR_EQUAL)
+        {
+            summary = false;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--no-splash-screen", -1, FALSE) == CSTR_EQUAL)
+        {
+            errorUI = false;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--prelaunch", -1, FALSE) == CSTR_EQUAL)
+        {
+            prelaunch = false;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--wait", -1, FALSE) == CSTR_EQUAL)
+        {
+            waitTimeout = INFINITE;
+        }
+        else if (wil::string_starts_with(arg, L"--wait="))
+        {
+            PCWSTR endOfParse{};
+            if (FAILED_LOG(TryParseInteger(arg + ARRAYSIZE(L"--wait=") - 1, waitTimeout, endOfParse)) ||
+                (endOfParse && (*endOfParse != L'\0')))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--", -1, FALSE) == CSTR_EQUAL)
+        {
+            ++argn;
+            break;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--benchmark", -1, FALSE) == CSTR_EQUAL)
+        {
+            g_benchmark = true;
+        }
+        else if ((CompareStringOrdinal(arg, -1, L"-nologo", -1, FALSE) == CSTR_EQUAL) ||
+                 (CompareStringOrdinal(arg, -1, L"--no-logo", -1, FALSE) == CSTR_EQUAL))
+        {
+            logo = false;
+        }
+        else if (arg[0] != L'-')
+        {
+            break;
+        }
+        else
+        {
+            UnknownArgument(argv[argn]);
+        }
+    }
+    if (argn >= argc)
+    {
+        Help(help_string);
+    }
+    PCWSTR appUserModelId{ argv[argn++] };
+
+    PCWSTR arguments{};
+    if (argn < argc)
+    {
+        PCWSTR commandLine{ GetCommandLineW() };
+        PCWSTR string{ wcsstr(commandLine, appUserModelId) };
+        if (string)
+        {
+            arguments = commandLine + wcslen(appUserModelId) + 1;
+            while (iswblank(*arguments))
+            {
+                ++arguments;
+            }
+        }
+    }
+
+    if (logo)
+    {
+        ShowLogo();
+    }
+
+    ACTIVATEOPTIONS options{ AO_NONE };
+    WI_SetFlagIf(options, AO_NOERRORUI, !errorUI);
+    WI_SetFlagIf(options, AO_NOSPLASHSCREEN, !splashScreen);
+    WI_SetFlagIf(options, AO_PRELAUNCH, prelaunch);
+
+    wil::com_ptr_nothrow<IApplicationActivationManager> applicationActivationManager;
+    RETURN_IF_FAILED(CoCreateInstance(CLSID_ApplicationActivationManager, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&applicationActivationManager)));
+    DWORD processId{};
+    RETURN_IF_FAILED(applicationActivationManager->ActivateApplication(appUserModelId, arguments != nullptr ? arguments: L"", options, &processId));
+    if (summary)
+    {
+        wprintf(L"%ls is activated as process %u\n", appUserModelId, processId);
+    }
+
+    if (waitTimeout)
+    {
+        wil::unique_handle hProcess{ ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, processId) };
+        if (!hProcess)
+        {
+            std::ignore = LOG_LAST_ERROR_MSG("%ls", appUserModelId);
+            hProcess.reset(::OpenProcess(PROCESS_QUERY_INFORMATION | SYNCHRONIZE, FALSE, processId));
+        }
+        RETURN_LAST_ERROR_IF_NULL_MSG(hProcess, "%ls", appUserModelId);
+        const auto rc{ ::WaitForSingleObject(hProcess.get(), waitTimeout) };
+        if (rc != WAIT_OBJECT_0)
+        {
+            if (rc == WAIT_TIMEOUT)
+            {
+                RETURN_WIN32(ERROR_TIMEOUT);
+            }
+            RETURN_LAST_ERROR_IF_MSG(rc == WAIT_FAILED, "%ls", appUserModelId);
+            RETURN_HR_MSG(E_UNEXPECTED, "%ls", appUserModelId);
+        }
+        DWORD exitCode{};
+        RETURN_IF_WIN32_BOOL_FALSE(::GetExitCodeProcess(hProcess.get(), &exitCode));
+        if (exitCode != 0)
+        {
+            if (summary)
+            {
+                wprintf(L"%ls exit code %u\n", appUserModelId, exitCode);
+            }
+            ::ExitProcess(exitCode);
+        }
+    }
+    return S_OK;
+}
+
+HRESULT Command_App_Exists(int argc, wchar_t* argv[])
+{
+    constexpr auto help_string{ help_Command_App_Exists };
+
+    if (argc < 4)
+    {
+        Help(help_string);
+    }
+
+    PCWSTR applicationUserModelId{ argv[3] };
+    HelpIf(applicationUserModelId, help_string);
+
+    Architecture architectures{ Architecture::None };
+    PCWSTR glob_applicationUserModelId{};
+    PCWSTR glob_packageFamilyName{};
+    PCWSTR glob_packageFullName{};
+    PCWSTR glob_packageName{};
+    PCWSTR glob_packageRelativeApplicationId{};
+    bool logo{ true };
+    UINT64 max_version{ UINT64_MAX };
+    UINT64 min_version{};
+    ABI::Windows::Management::Deployment::PackageTypes packageTypes{};
+    PCWSTR user{};
+
+    int argn{ 4 };
+    for (; argn < argc; ++argn)
+    {
+        PCWSTR arg{ argv[argn] };
+        HelpIf(arg, help_string);
+        if (wil::string_starts_with(arg, L"--architecture="))
+        {
+            if (FAILED_LOG(ToArchitectures(arg + (ARRAYSIZE(L"--architecture=") - 1), architectures)))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--glob:appusermodelid="))
+        {
+            glob_applicationUserModelId = arg + (ARRAYSIZE(L"--glob:appusermodelid=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob="))
+        {
+            glob_applicationUserModelId = arg + (ARRAYSIZE(L"--glob=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:packagename="))
+        {
+            glob_packageName = arg + (ARRAYSIZE(L"--glob:packagename=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:packagefamilyname="))
+        {
+            glob_packageFamilyName = arg + (ARRAYSIZE(L"--glob:packagefamilyname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:packagefullname="))
+        {
+            glob_packageFullName = arg + (ARRAYSIZE(L"--glob:packagefullname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:praid="))
+        {
+            glob_packageRelativeApplicationId = arg + (ARRAYSIZE(L"--glob:praid=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--max-version="))
+        {
+            if (FAILED(ToVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--min-version="))
+        {
+            if (FAILED(ToVersion(arg + (ARRAYSIZE(L"--min-version=") - 1), min_version)))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--package-type="))
+        {
+            packageTypes = ToPackageTypes(arg + (ARRAYSIZE(L"--package-type=") - 1));
+            if (packageTypes == PackageTypes_Error)
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--user="))
+        {
+            user = arg + (ARRAYSIZE(L"--user=") - 1);
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--", -1, FALSE) == CSTR_EQUAL)
+        {
+            ++argn;
+            break;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--benchmark", -1, FALSE) == CSTR_EQUAL)
+        {
+            g_benchmark = true;
+        }
+        else if ((CompareStringOrdinal(arg, -1, L"-nologo", -1, FALSE) == CSTR_EQUAL) ||
+                 (CompareStringOrdinal(arg, -1, L"--no-logo", -1, FALSE) == CSTR_EQUAL))
+        {
+            logo = false;
+        }
+        else if (arg[0] != L'-')
+        {
+            break;
+        }
+        else
+        {
+            UnknownArgument(argv[argn]);
+        }
+    }
+    if (argn < argc)
+    {
+        UnknownArgument(argv[argn]);
+    }
+
+    if (logo)
+    {
+        ShowLogo();
+    }
+
+    //TODO Command_App_Exists
+    return S_OK;
+}
+
+HRESULT Command_App_List(int argc, wchar_t* argv[])
+{
+    constexpr auto help_string{ help_Command_App_List };
+
+    enum class ApplicationDisplayFormat { Full = 0, ApplicationUserModelId = 1, Table = 2 };
+
+    Architecture architectures{ Architecture::None };
+    ApplicationDisplayFormat format{};
+    PCWSTR glob_applicationUserModelId{};
+    PCWSTR glob_packageFamilyName{};
+    PCWSTR glob_packageFullName{};
+    PCWSTR glob_packageName{};
+    PCWSTR glob_packageRelativeApplicationId{};
+    bool logo{ true };
+    UINT64 max_version{ UINT64_MAX };
+    UINT64 min_version{};
+    ABI::Windows::Management::Deployment::PackageTypes packageTypes{};
+    bool summary{ true };
+    bool timeZoneIsLocal{ true };
+    PCWSTR user{};
+
+    int argn{ 3 };
+    for (; argn < argc; ++argn)
+    {
+        PCWSTR arg{ argv[argn] };
+        HelpIf(arg, help_string);
+        if (wil::string_starts_with(arg, L"--architecture="))
+        {
+            if (FAILED_LOG(ToArchitectures(arg + (ARRAYSIZE(L"--architecture=") - 1), architectures)))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--format=full", -1, FALSE) == CSTR_EQUAL)
+        {
+            format = ApplicationDisplayFormat::Full;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--format=appusermodelid", -1, FALSE) == CSTR_EQUAL)
+        {
+            format = ApplicationDisplayFormat::ApplicationUserModelId;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--format=table", -1, FALSE) == CSTR_EQUAL)
+        {
+            format = ApplicationDisplayFormat::Table;
+        }
+        else if (wil::string_starts_with(arg, L"--glob="))
+        {
+            glob_applicationUserModelId = arg + (ARRAYSIZE(L"--glob=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:appusermodelid="))
+        {
+            glob_applicationUserModelId = arg + (ARRAYSIZE(L"--glob:appusermodelid=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob="))
+        {
+            glob_packageName = arg + (ARRAYSIZE(L"--glob=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:packagename="))
+        {
+            glob_packageName = arg + (ARRAYSIZE(L"--glob:packagename=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:packagefamilyname="))
+        {
+            glob_packageFamilyName = arg + (ARRAYSIZE(L"--glob:packagefamilyname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:packagefullname="))
+        {
+            glob_packageFullName = arg + (ARRAYSIZE(L"--glob:packagefullname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:praid="))
+        {
+            glob_packageRelativeApplicationId = arg + (ARRAYSIZE(L"--glob:praid=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--max-version="))
+        {
+            if (FAILED(ToVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--min-version="))
+        {
+            if (FAILED(ToVersion(arg + (ARRAYSIZE(L"--min-version=") - 1), min_version)))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--package-type="))
+        {
+            packageTypes = ToPackageTypes(arg + (ARRAYSIZE(L"--package-type=") - 1));
+            if (packageTypes == PackageTypes_Error)
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--timezone=local", -1, FALSE) == CSTR_EQUAL)
+        {
+            timeZoneIsLocal = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--timezone=utc", -1, FALSE) == CSTR_EQUAL)
+        {
+            timeZoneIsLocal = false;
+        }
+        else if (wil::string_starts_with(arg, L"--user="))
+        {
+            user = arg + (ARRAYSIZE(L"--user=") - 1);
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--no-summary", -1, FALSE) == CSTR_EQUAL)
+        {
+            summary = false;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--", -1, FALSE) == CSTR_EQUAL)
+        {
+            ++argn;
+            break;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--benchmark", -1, FALSE) == CSTR_EQUAL)
+        {
+            g_benchmark = true;
+        }
+        else if ((CompareStringOrdinal(arg, -1, L"-nologo", -1, FALSE) == CSTR_EQUAL) ||
+                 (CompareStringOrdinal(arg, -1, L"--no-logo", -1, FALSE) == CSTR_EQUAL))
+        {
+            logo = false;
+        }
+        else if (arg[0] != L'-')
+        {
+            break;
+        }
+        else
+        {
+            UnknownArgument(argv[argn]);
+        }
+    }
+    if (argn < argc)
+    {
+        glob_applicationUserModelId = argv[argn++];
+    }
+    if (argn < argc)
+    {
+        UnknownArgument(argv[argn]);
+    }
+
+    if (logo)
+    {
+        ShowLogo();
+    }
+
+    std::uint32_t countDisplayed{};
+
+    wil::com_ptr_nothrow<IInspectable> inspectablePackageManager;
+    wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager> packageManager;
+    wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IIterable<ABI::Windows::ApplicationModel::Package*>> iterablePackages;
+    {
+        RETURN_IF_FAILED(ActivateInstance(inspectablePackageManager, RuntimeClass_Windows_Management_Deployment_PackageManager));
+
+        // Choose the optimal FindPackage*() variant given our inputs/options
+        if (CompareStringOrdinal(user, -1, L"*", -1, FALSE) == CSTR_EQUAL)
+        {
+            // No user context i.e. all packages on the machine
+            if (packageTypes == ABI::Windows::Management::Deployment::PackageTypes_None)
+            {
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager.put()));
+                RETURN_IF_FAILED(packageManager->FindPackages(iterablePackages.put()));
+            }
+            else
+            {
+                wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager2> packageManager2;
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager2.put()));
+                RETURN_IF_FAILED(packageManager2->FindPackagesWithPackageTypes(packageTypes, iterablePackages.put()));
+            }
+        }
+        else
+        {
+            // User context
+            HSTRING_HEADER userHeader{};
+            HSTRING userHString{};
+            RETURN_IF_FAILED(wil::to_hstring_reference(user ? user : L"", userHeader, userHString));
+            if (packageTypes == ABI::Windows::Management::Deployment::PackageTypes_None)
+            {
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager.put()));
+                RETURN_IF_FAILED(packageManager->FindPackagesByUserSecurityId(userHString, iterablePackages.put()));
+            }
+            else
+            {
+                wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager2> packageManager2;
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager2.put()));
+                RETURN_IF_FAILED(packageManager2->FindPackagesByUserSecurityIdWithPackageTypes(userHString, packageTypes, iterablePackages.put()));
+            }
+        }
+    }
+    wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IVector<ABI::Windows::ApplicationModel::Package*>> packages;
+    RETURN_IF_FAILED(iterablePackages.query_to(&packages));
+
+    std::uint32_t packagesCount{};
+    RETURN_IF_FAILED(packages->get_Size(&packagesCount));
+    for (std::uint32_t index = 0; index < packagesCount; ++index)
+    {
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackage> package;
+        RETURN_IF_FAILED(packages->GetAt(index, package.put()));
+
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageId> packageId;
+        RETURN_IF_FAILED(package->get_Id(packageId.put()));
+
+        wil::unique_hstring packageFullNameAsHString;
+        PCWSTR packageFullName{};
+        if (!wil::string_is_null_or_empty(glob_packageFullName) ||
+            (format == ApplicationDisplayFormat::ApplicationUserModelId))
+        {
+            RETURN_IF_FAILED(packageId->get_FullName(wil::out_param(packageFullNameAsHString)));
+            packageFullName = WindowsGetStringRawBuffer(packageFullNameAsHString.get(), nullptr);
+        }
+
+        wil::unique_hstring packageFamilyNameAsHString;
+        PCWSTR packageFamilyName{};
+        if (!wil::string_is_null_or_empty(glob_packageFamilyName) ||
+            (format == ApplicationDisplayFormat::ApplicationUserModelId))
+        {
+            RETURN_IF_FAILED(packageId->get_FamilyName(wil::out_param(packageFamilyNameAsHString)));
+            packageFamilyName = WindowsGetStringRawBuffer(packageFamilyNameAsHString.get(), nullptr);
+        }
+
+        if (!wil::string_is_null_or_empty(glob_applicationUserModelId) ||
+            !wil::string_is_null_or_empty(glob_packageName) ||
+            !wil::string_is_null_or_empty(glob_packageFullName) ||
+            !wil::string_is_null_or_empty(glob_packageFamilyName) ||
+            !wil::string_is_null_or_empty(glob_packageRelativeApplicationId))
+        {
+            if (!wil::string_is_null_or_empty(glob_packageFullName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageFullName, glob_packageFullName, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+
+            if (!wil::string_is_null_or_empty(glob_packageFamilyName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageFamilyName, glob_packageFamilyName, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+
+            if (!wil::string_is_null_or_empty(glob_packageFamilyName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageFamilyName, glob_packageFamilyName, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+
+            if (!wil::string_is_null_or_empty(glob_packageName))
+            {
+                wil::unique_hstring nameAsHString;
+                RETURN_IF_FAILED(packageId->get_Name(wil::out_param(nameAsHString)));
+                PCWSTR name{ WindowsGetStringRawBuffer(nameAsHString.get(), nullptr) };
+                if (name)
+                {
+                    bool match{};
+                    RETURN_IF_FAILED(wil::glob(name, glob_packageName, match));
+                    if (!match)
+                    {
+                        continue;
+                    }
+                }
+            }
+        }
+
+        if ((max_version != UINT64_MAX) || (min_version != 0))
+        {
+            ABI::Windows::ApplicationModel::PackageVersion packageVersion{};
+            RETURN_IF_FAILED(packageId->get_Version(&packageVersion));
+            const auto version{ ToVersion(packageVersion) };
+            if ((version < min_version) || (version > max_version))
+            {
+                continue;
+            }
+        }
+
+        if (architectures != Architecture::None)
+        {
+            ABI::Windows::System::ProcessorArchitecture processorArchitecture{};
+            RETURN_IF_FAILED(packageId->get_Architecture(&processorArchitecture));
+            const Architecture architecture{ ToArchitecture(processorArchitecture) };
+            if (WI_AreAllFlagsClear(architectures, architecture))
+            {
+                continue;
+            }
+        }
+
+        ++countDisplayed;
+
+        if (format == ApplicationDisplayFormat::Full)
+        {
+            wprintf(L"#%u\n", countDisplayed);
+            PackageX packageX;
+            RETURN_IF_FAILED(PackageX::Make(package.get(), packageX));
+            wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager9> packageManager9;
+            wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager12> packageManager12;
+            if (!packageManager)
+            {
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager.put()));
+            }
+            HRESULT hr{ LOG_IF_FAILED(inspectablePackageManager.query_to(&packageManager9)) };
+            if (SUCCEEDED(hr))
+            {
+                hr = LOG_IF_FAILED(inspectablePackageManager.query_to(&packageManager12));
+            }
+            if (hr == E_NOINTERFACE)
+            {
+                hr = S_OK;
+            }
+            PrintPackage(packageX, packageId.get(), timeZoneIsLocal, user, packageManager.get(), packageManager9.get(), packageManager12.get());
+            wprintf(L"\n");
+        }
+        else if (format == ApplicationDisplayFormat::ApplicationUserModelId)
+        {
+            wprintf(L"%ls\n", packageFullName);
+        }
+        else if (format == ApplicationDisplayFormat::Table)
+        {
+            wprintf(L"%ls\n", packageFamilyName);
+        }
+    }
+
+    if (summary)
+    {
+        wprintf(L"%u package%ls\n", countDisplayed, countDisplayed == 1 ? L"" : L"s");
+    }
+
+    return S_OK;
+}
+
+HRESULT Command_App_Run(int argc, wchar_t* argv[])
+{
+    constexpr auto help_string{ help_Command_App_Run };
+
+    bool absolutePath{};
+    PCWSTR currentDirectory{};
+    bool consoleNew{};
+    bool consoleNone{};
+    bool logo{ true };
+    bool newProcessGroup{};
+    PCWSTR packageFamilyName{};
+    bool summary{ true };
+    std::uint32_t waitTimeout{};
+    bool verbose{};
+
+    int argn{ 3 };
+    for (; argn < argc; ++argn)
+    {
+        PCWSTR arg{ argv[argn] };
+        HelpIf(arg, help_string);
+        if (CompareStringOrdinal(arg, -1, L"--absolute-path", -1, FALSE) == CSTR_EQUAL)
+        {
+            absolutePath = true;
+        }
+        else if (wil::string_starts_with(arg, L"--current-directory="))
+        {
+            currentDirectory = arg + (ARRAYSIZE(L"--current-directory=") - 1);
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--console=new", -1, FALSE) == CSTR_EQUAL)
+        {
+            consoleNew = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--console=none", -1, FALSE) == CSTR_EQUAL)
+        {
+            consoleNone = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--new-process-group", -1, FALSE) == CSTR_EQUAL)
+        {
+            newProcessGroup = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--no-summary", -1, FALSE) == CSTR_EQUAL)
+        {
+            summary = false;
+        }
+        else if (wil::string_starts_with(arg, L"--package="))
+        {
+            packageFamilyName = arg + (ARRAYSIZE(L"--package=") - 1);
+            absolutePath = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--wait", -1, FALSE) == CSTR_EQUAL)
+        {
+            waitTimeout = INFINITE;
+        }
+        else if (wil::string_starts_with(arg, L"--wait="))
+        {
+            PCWSTR endOfParse{};
+            if (FAILED_LOG(TryParseInteger(arg + ARRAYSIZE(L"--wait=") - 1, waitTimeout, endOfParse)) ||
+                (endOfParse && (*endOfParse != L'\0')))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--verbose", -1, FALSE) == CSTR_EQUAL)
+        {
+            verbose = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--", -1, FALSE) == CSTR_EQUAL)
+        {
+            ++argn;
+            break;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--benchmark", -1, FALSE) == CSTR_EQUAL)
+        {
+            g_benchmark = true;
+        }
+        else if ((CompareStringOrdinal(arg, -1, L"-nologo", -1, FALSE) == CSTR_EQUAL) ||
+                 (CompareStringOrdinal(arg, -1, L"--no-logo", -1, FALSE) == CSTR_EQUAL))
+        {
+            logo = false;
+        }
+        else if (arg[0] != L'-')
+        {
+            break;
+        }
+        else
+        {
+            UnknownArgument(argv[argn]);
+        }
+    }
+    if (argn >= argc)
+    {
+        Help(help_string);
+    }
+    PCWSTR command{ argv[argn++] };
+
+    if (logo)
+    {
+        ShowLogo();
+    }
+
+    PCWSTR commandLine{ GetCommandLineW() };
+    PCWSTR commandIneCommandLine{ wcsstr(commandLine, command) };
+    RETURN_HR_IF_NULL_MSG(E_UNEXPECTED, commandIneCommandLine, "%ls not in '%ls'", command, commandLine);
+    commandLine = commandIneCommandLine;
+
+    wil::unique_process_heap_string commandLineBuffer;
+    if (absolutePath)
+    {
+        wil::unique_cotaskmem_string localAppData;
+        RETURN_IF_FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_NO_PACKAGE_REDIRECTION, nullptr, wil::out_param(localAppData)));
+        if (packageFamilyName)
+        {
+            RETURN_IF_FAILED(wil::str_printf_nothrow(commandLineBuffer, L"%ls\\Microsoft\\WindowsApps\\%ls\\%ls", localAppData.get(), packageFamilyName, commandLine));
+        }
+        else
+        {
+            RETURN_IF_FAILED(wil::str_printf_nothrow(commandLineBuffer, L"%ls\\Microsoft\\WindowsApps\\%ls", localAppData.get(), commandLine));
+        }
+        commandLine = commandLineBuffer.get();
+    }
+
+    DWORD creationFlags{};
+    WI_SetFlagIf(creationFlags, CREATE_NEW_CONSOLE, consoleNew);
+    WI_SetFlagIf(creationFlags, CREATE_NO_WINDOW, consoleNone);
+    WI_SetFlagIf(creationFlags, CREATE_NEW_PROCESS_GROUP, newProcessGroup);
+    STARTUPINFOW startupInfo{ sizeof(startupInfo) };
+    wil::unique_process_information processInformation;
+    if (verbose)
+    {
+        wprintf(L"CreateProcess   : %ls\n"
+                L"CreationFlags   : 0x%X\n"
+                L"CurrentDirectory: %ls\n",
+                commandLine, creationFlags, currentDirectory ? currentDirectory : L"");
+    }
+    RETURN_IF_WIN32_BOOL_FALSE(::CreateProcessW(nullptr, const_cast<PWSTR>(commandLine), nullptr, nullptr, FALSE, creationFlags, nullptr, currentDirectory, &startupInfo, &processInformation));
+    if (summary)
+    {
+        wprintf(L"%ls is activated as process %u\n", command, processInformation.dwProcessId);
+    }
+
+    if (waitTimeout)
+    {
+        const auto rc{ ::WaitForSingleObject(processInformation.hProcess, waitTimeout) };
+        if (rc != WAIT_OBJECT_0)
+        {
+            if (rc == WAIT_TIMEOUT)
+            {
+                RETURN_WIN32(ERROR_TIMEOUT);
+            }
+            RETURN_LAST_ERROR_IF_MSG(rc == WAIT_FAILED, "%ls", command);
+            RETURN_HR_MSG(E_UNEXPECTED, "%ls", command);
+        }
+        DWORD exitCode{};
+        RETURN_IF_WIN32_BOOL_FALSE(::GetExitCodeProcess(processInformation.hProcess, &exitCode));
+        if (exitCode != 0)
+        {
+            if (summary)
+            {
+                wprintf(L"%ls exit code %u\n", command, exitCode);
+            }
+            ::ExitProcess(exitCode);
+        }
+        if (verbose)
+        {
+            wprintf(L"ExitCode: 0\n");
+        }
+    }
+    return S_OK;
+}
+
+HRESULT Command_App(int argc, wchar_t* argv[])
+{
+    constexpr auto help_string{ help_Command_App };
+
+    if (argc < 3)
+    {
+        Help(help_string);
+    }
+
+    PCWSTR command{ argv[2] };
+    if (CompareStringOrdinal(command, -1, L"activate", -1, FALSE) == CSTR_EQUAL)
+    {
+        RETURN_IF_FAILED(Command_App_Activate(argc, argv));
+    }
+    else if (CompareStringOrdinal(command, -1, L"exists", -1, FALSE) == CSTR_EQUAL)
+    {
+        RETURN_IF_FAILED(Command_App_Exists(argc, argv));
+    }
+    else if (CompareStringOrdinal(command, -1, L"list", -1, FALSE) == CSTR_EQUAL)
+    {
+        RETURN_IF_FAILED(Command_App_List(argc, argv));
+    }
+    else if (CompareStringOrdinal(command, -1, L"run", -1, FALSE) == CSTR_EQUAL)
+    {
+        RETURN_IF_FAILED(Command_App_Run(argc, argv));
+    }
+    else
+    {
+        Help(help_string);
+    }
+    return S_OK;
 }
 
 HRESULT Command_Certificate_Add(PCWSTR filename)
@@ -3929,45 +4907,6 @@ HRESULT Command_Help(int argc, wchar_t* argv[])
     return S_OK;
 }
 
-constexpr auto PackageTypes_Error{ ABI::Windows::Management::Deployment::PackageTypes_Xap };
-ABI::Windows::Management::Deployment::PackageTypes ToPackageTypes(PCWSTR string)
-{
-    auto packageTypes{ ABI::Windows::Management::Deployment::PackageTypes_None };
-    for (auto c = *string; c != L'\0'; c = *++string)
-    {
-        if (c == L'*')
-        {
-            return ABI::Windows::Management::Deployment::PackageTypes_All;
-        }
-        else if (c == L'm')
-        {
-            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Main;
-        }
-        else if (c == L'f')
-        {
-            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Framework;
-        }
-        else if (c == L'r')
-        {
-            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Resource;
-        }
-        else if (c == L'b')
-        {
-            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Bundle;
-        }
-        else if (c == L'o')
-        {
-            packageTypes |= ABI::Windows::Management::Deployment::PackageTypes_Optional;
-        }
-        else
-        {
-            // Invalid
-            return PackageTypes_Error;
-        }
-    }
-    return packageTypes;
-}
-
 HRESULT Command_Package_Add(int argc, wchar_t* argv[])
 {
     constexpr auto help_string{ help_Command_Package_Add };
@@ -4232,126 +5171,6 @@ HRESULT Command_Package_Add(int argc, wchar_t* argv[])
     wprintf(L"'%ls' is added\n", package);
 
     return S_OK;
-}
-
-enum class Architecture
-{
-    None    = 0,
-    Arm64   = 0x0001,
-    X64     = 0x0002,
-    X86     = 0x0004,
-    Neutral = 0x0008,
-    Unknown = 0x0010,
-};
-DEFINE_ENUM_FLAG_OPERATORS(Architecture)
-
-HRESULT ToArchitectures(
-    PCWSTR string,
-    Architecture& architectures)
-{
-    architectures = Architecture::None;
-
-    RETURN_HR_IF_NULL(E_INVALIDARG, string);
-
-    for (PCWSTR s = string; *s != L'\0'; ++s)
-    {
-        if (*s == L'*')
-        {
-            WI_SetAllFlags(architectures, Architecture::Arm64 |
-                                          Architecture::X64 |
-                                          Architecture::X86 |
-                                          Architecture::Neutral |
-                                          Architecture::Unknown);
-        }
-        else if (*s == L'a')
-        {
-            WI_SetFlag(architectures, Architecture::Arm64);
-        }
-        else if (*s == L'6')
-        {
-            WI_SetFlag(architectures, Architecture::X64);
-        }
-        else if (*s == L'8')
-        {
-            WI_SetFlag(architectures, Architecture::X86);
-        }
-        else if (*s == L'n')
-        {
-            WI_SetFlag(architectures, Architecture::Neutral);
-        }
-        else if (*s == L'u')
-        {
-            WI_SetFlag(architectures, Architecture::Unknown);
-        }
-        else
-        {
-            UnknownArgument(string);
-        }
-    }
-    return S_OK;
-}
-
-Architecture ToArchitecture(
-    PCWSTR architecture)
-{
-    if (CompareStringOrdinal(architecture, -1, L"arm64", -1, FALSE) == CSTR_EQUAL)
-    {
-        return Architecture::Arm64;
-    }
-    else if (CompareStringOrdinal(architecture, -1, L"x64", -1, FALSE) == CSTR_EQUAL)
-    {
-        return Architecture::X64;
-    }
-    else if (CompareStringOrdinal(architecture, -1, L"x86", -1, FALSE) == CSTR_EQUAL)
-    {
-        return Architecture::X86;
-    }
-    else if (CompareStringOrdinal(architecture, -1, L"neutral", -1, FALSE) == CSTR_EQUAL)
-    {
-        return Architecture::Neutral;
-    }
-    else
-    {
-        return Architecture::Unknown;
-    }
-}
-
-constexpr Architecture ToArchitecture(
-    ABI::Windows::System::ProcessorArchitecture processorArchitecture)
-{
-    switch (processorArchitecture)
-    {
-        case ABI::Windows::System::ProcessorArchitecture_Arm64:   return Architecture::Arm64;
-        case ABI::Windows::System::ProcessorArchitecture_X64:     return Architecture::X64;
-        case ABI::Windows::System::ProcessorArchitecture_X86:     return Architecture::X86;
-        case ABI::Windows::System::ProcessorArchitecture_Neutral: return Architecture::Neutral;
-        default: return Architecture::Unknown;
-    }
-}
-
-std::uint32_t ToWin32ProcessorArchitecture(
-    PCWSTR architecture)
-{
-    if (CompareStringOrdinal(architecture, -1, L"arm64", -1, FALSE) == CSTR_EQUAL)
-    {
-        return PROCESSOR_ARCHITECTURE_ARM64;
-    }
-    else if (CompareStringOrdinal(architecture, -1, L"x64", -1, FALSE) == CSTR_EQUAL)
-    {
-        return PROCESSOR_ARCHITECTURE_AMD64;
-    }
-    else if (CompareStringOrdinal(architecture, -1, L"x86", -1, FALSE) == CSTR_EQUAL)
-    {
-        return PROCESSOR_ARCHITECTURE_INTEL;
-    }
-    else if (CompareStringOrdinal(architecture, -1, L"neutral", -1, FALSE) == CSTR_EQUAL)
-    {
-        return PROCESSOR_ARCHITECTURE_NEUTRAL;
-    }
-    else
-    {
-        return PROCESSOR_ARCHITECTURE_UNKNOWN;
-    }
 }
 
 HRESULT Command_Package_Identity(int argc, wchar_t* argv[])
@@ -7810,7 +8629,11 @@ int Main(int argc, wchar_t* argv[])
     PCWSTR arg{ argv[argn] };
     HelpIf(arg);
 
-    if (CompareStringOrdinal(arg, -1, L"certificate", -1, FALSE) == CSTR_EQUAL)
+    if (CompareStringOrdinal(arg, -1, L"app", -1, FALSE) == CSTR_EQUAL)
+    {
+        return MessageOnError(Command_App(argc, argv));
+    }
+    else if (CompareStringOrdinal(arg, -1, L"certificate", -1, FALSE) == CSTR_EQUAL)
     {
         return MessageOnError(Command_Certificate(argc, argv));
     }
