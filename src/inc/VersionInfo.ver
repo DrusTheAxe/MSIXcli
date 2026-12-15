@@ -1,8 +1,8 @@
 // Copyright (C) Howard Kapustein. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-#define MSIXCLI_RELEASE_MAJOR   0
-#define MSIXCLI_RELEASE_MINOR   10
+#define MSIXCLI_RELEASE_MAJOR   1
+#define MSIXCLI_RELEASE_MINOR   0
 #define MSIXCLI_RELEASE_PATCH   0
 
 #define STR1(x) #x

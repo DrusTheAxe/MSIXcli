@@ -339,39 +339,83 @@ ABI::Windows::Management::Deployment::PackageTypes ToPackageTypes(PCWSTR string)
     return packageTypes;
 }
 
-void PrintPackageError(PCWSTR prefix, HRESULT hr)
+void PrintError(PCWSTR prefix, HRESULT hr)
 {
     wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
     wprintf(L"%ls***ERROR 0x%08X %ls", prefix, hr, message.get());
 }
 
-void PrintPackageKeyValueError(PCWSTR key, HRESULT hr)
+void PrintKeyValueError(int keyLength, PCWSTR key, HRESULT hr)
+{
+    wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
+    wprintf(L"%*ls : ***ERROR 0x%08X %ls", keyLength, key, hr, message.get());
+}
+
+void PrintKeyValueError(int indentLength, int keyLength, PCWSTR key, HRESULT hr)
+{
+    wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
+    wprintf(L"%*ls%*ls : ***ERROR 0x%08X %ls", indentLength, L"", keyLength, key, hr, message.get());
+}
+
+void PrintKeyValueError(PCWSTR key, HRESULT hr)
 {
     wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
     wprintf(L"%-30ls : ***ERROR 0x%08X %ls", key, hr, message.get());
 }
 
-void PrintPackageKeyValueError(PCWSTR prefix, PCWSTR key, HRESULT hr)
+void PrintKeyValueError(PCWSTR prefix, PCWSTR key, HRESULT hr)
 {
     wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
     wprintf(L"%ls%-30ls : ***ERROR 0x%08X %ls", prefix, key, hr, message.get());
 }
 
-void PrintPackageValue(PCWSTR key)
+void PrintValue(PCWSTR key)
 {
     wprintf(L"%-30ls :\n", key);
 }
 
-void PrintPackageValue(PCWSTR prefix, PCWSTR key)
+void PrintValue(PCWSTR prefix, PCWSTR key)
 {
     wprintf(L"%ls%-30ls :\n", prefix, key);
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, PCWSTR value)
+void PrintValue(int indentLength, int keyLength, PCWSTR key)
+{
+    wprintf(L"%*s%*ls :\n", indentLength, L"", keyLength, key);
+}
+
+void PrintValue(int indentLength, int keyLength, PCWSTR key, PCWSTR value)
+{
+    wprintf(L"%*s%*ls : %ls\n", indentLength, L"", keyLength, key, value);
+}
+
+void PrintValue(int indentLength, int keyLength, PCWSTR key, const wil::unique_hstring& value)
+{
+    PrintValue(indentLength, keyLength, key, WindowsGetStringRawBuffer(value.get(), nullptr));
+}
+
+void PrintValue(int indentLength, int keyLength, PCWSTR key, HRESULT hr, PCWSTR value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(indentLength, keyLength, key, hr);
+    }
+    else
+    {
+        wprintf(L"%*s%*ls : %ls\n", indentLength, L"", keyLength, key, value);
+    }
+}
+
+void PrintValue(int indentLength, int keyLength, PCWSTR key, HRESULT hr, const wil::unique_hstring& value)
+{
+    PrintValue(indentLength, keyLength, key, hr, WindowsGetStringRawBuffer(value.get(), nullptr));
+}
+
+void PrintValue(PCWSTR key, HRESULT hr, PCWSTR value)
+{
+    if (FAILED(hr))
+    {
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -379,11 +423,11 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, PCWSTR value)
     }
 }
 
-void PrintPackageValue(PCWSTR prefix, PCWSTR key, HRESULT hr, PCWSTR value)
+void PrintValue(PCWSTR prefix, PCWSTR key, HRESULT hr, PCWSTR value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -391,15 +435,15 @@ void PrintPackageValue(PCWSTR prefix, PCWSTR key, HRESULT hr, PCWSTR value)
     }
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, const wil::unique_hstring& value)
+void PrintValue(PCWSTR key, HRESULT hr, const wil::unique_hstring& value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
-        PrintPackageValue(key, hr, WindowsGetStringRawBuffer(value.get(), nullptr));
+        PrintValue(key, hr, WindowsGetStringRawBuffer(value.get(), nullptr));
     }
 }
 
@@ -492,11 +536,11 @@ UINT64 ToVersion(const ABI::Windows::ApplicationModel::PackageVersion value)
            static_cast<std::uint64_t>(value.Revision);
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, const ABI::Windows::ApplicationModel::PackageVersion value)
+void PrintValue(PCWSTR key, HRESULT hr, const ABI::Windows::ApplicationModel::PackageVersion value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -523,11 +567,11 @@ constexpr PCWSTR ToString(const ABI::Windows::System::ProcessorArchitecture arch
     }
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, const ABI::Windows::System::ProcessorArchitecture& value)
+void PrintValue(PCWSTR key, HRESULT hr, const ABI::Windows::System::ProcessorArchitecture& value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -556,11 +600,11 @@ constexpr PCWSTR ToString(const APPX_PACKAGE_ARCHITECTURE2 architecture)
     return ToString(static_cast<ABI::Windows::System::ProcessorArchitecture>(architecture));
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, const APPX_PACKAGE_ARCHITECTURE2 value)
+void PrintValue(PCWSTR key, HRESULT hr, const APPX_PACKAGE_ARCHITECTURE2 value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -589,11 +633,11 @@ constexpr PCWSTR ToString(const ABI::Windows::Management::Deployment::PackageTyp
     }
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, const ABI::Windows::Management::Deployment::PackageTypes& value)
+void PrintValue(PCWSTR key, HRESULT hr, const ABI::Windows::Management::Deployment::PackageTypes& value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -762,18 +806,18 @@ enum class Status
 };
 DEFINE_ENUM_FLAG_OPERATORS(Status)
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageStatus>& packageStatus)
+void PrintValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageStatus>& packageStatus)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
         boolean value{};
         if (FAILED_LOG(hr = packageStatus->VerifyIsOK(&value)))
         {
-            PrintPackageKeyValueError(key, hr);
+            PrintKeyValueError(key, hr);
         }
         else if (value)
         {
@@ -784,14 +828,14 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
             Status status{ Status::Ok };
             if (FAILED_LOG(hr = packageStatus->get_NeedsRemediation(&value)))
             {
-                PrintPackageKeyValueError(key, hr);
+                PrintKeyValueError(key, hr);
             }
             if (value)
             {
                 status |= Status::NeedsRemediation;
                 if (FAILED_LOG(hr = packageStatus->get_DependencyIssue(&value)))
                 {
-                    PrintPackageKeyValueError(key, hr);
+                    PrintKeyValueError(key, hr);
                 }
                 if (value)
                 {
@@ -799,7 +843,7 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
                 }
                 if (FAILED_LOG(hr = packageStatus->get_LicenseIssue(&value)))
                 {
-                    PrintPackageKeyValueError(key, hr);
+                    PrintKeyValueError(key, hr);
                 }
                 if (value)
                 {
@@ -807,7 +851,7 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
                 }
                 if (FAILED_LOG(hr = packageStatus->get_Modified(&value)))
                 {
-                    PrintPackageKeyValueError(key, hr);
+                    PrintKeyValueError(key, hr);
                 }
                 if (value)
                 {
@@ -815,7 +859,7 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
                 }
                 if (FAILED_LOG(hr = packageStatus->get_Tampered(&value)))
                 {
-                    PrintPackageKeyValueError(key, hr);
+                    PrintKeyValueError(key, hr);
                 }
                 if (value)
                 {
@@ -825,7 +869,7 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
 
             if (FAILED_LOG(hr = packageStatus->get_NotAvailable(&value)))
             {
-                PrintPackageKeyValueError(key, hr);
+                PrintKeyValueError(key, hr);
             }
             if (value)
             {
@@ -835,7 +879,7 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
                 }
                 if (FAILED_LOG(hr = packageStatus->get_Disabled(&value)))
                 {
-                    PrintPackageKeyValueError(key, hr);
+                    PrintKeyValueError(key, hr);
                 }
                 if (value)
                 {
@@ -843,7 +887,7 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
                 }
                 if (FAILED_LOG(hr = packageStatus->get_DataOffline(&value)))
                 {
-                    PrintPackageKeyValueError(key, hr);
+                    PrintKeyValueError(key, hr);
                 }
                 if (value)
                 {
@@ -851,7 +895,7 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
                 }
                 if (FAILED_LOG(hr = packageStatus->get_PackageOffline(&value)))
                 {
-                    PrintPackageKeyValueError(key, hr);
+                    PrintKeyValueError(key, hr);
                 }
                 if (value)
                 {
@@ -861,7 +905,7 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
 
             if (FAILED_LOG(hr = packageStatus->get_Servicing(&value)))
             {
-                PrintPackageKeyValueError(key, hr);
+                PrintKeyValueError(key, hr);
             }
             if (value)
             {
@@ -871,7 +915,7 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
                 }
                 if (FAILED_LOG(hr = packageStatus->get_DeploymentInProgress(&value)))
                 {
-                    PrintPackageKeyValueError(key, hr);
+                    PrintKeyValueError(key, hr);
                 }
                 if (value)
                 {
@@ -882,11 +926,11 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, wil::com_ptr_nothrow<ABI::Windows
             wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageStatus2> packageStatus2;
             if (FAILED_LOG(hr = packageStatus.query_to(packageStatus2.put())))
             {
-                PrintPackageKeyValueError(key, hr);
+                PrintKeyValueError(key, hr);
             }
             if (FAILED_LOG(hr = packageStatus2->get_IsPartiallyStaged(&value)))
             {
-                PrintPackageKeyValueError(key, hr);
+                PrintKeyValueError(key, hr);
             }
             if (value)
             {
@@ -996,11 +1040,11 @@ constexpr PCWSTR ToString(const ::PackageOrigin packageOrigin)
     }
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, const ::PackageOrigin value)
+void PrintValue(PCWSTR key, HRESULT hr, const ::PackageOrigin value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -1029,11 +1073,11 @@ constexpr PCWSTR ToString(const ABI::Windows::ApplicationModel::PackageSignature
     }
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, const ABI::Windows::ApplicationModel::PackageSignatureKind& value)
+void PrintValue(PCWSTR key, HRESULT hr, const ABI::Windows::ApplicationModel::PackageSignatureKind& value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -1049,11 +1093,11 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, const ABI::Windows::ApplicationMo
     }
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, const ABI::Windows::Foundation::DateTime& value, const bool localTimeZone)
+void PrintValue(PCWSTR key, HRESULT hr, const ABI::Windows::Foundation::DateTime& value, const bool localTimeZone)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -1063,11 +1107,11 @@ void PrintPackageValue(PCWSTR key, HRESULT hr, const ABI::Windows::Foundation::D
     }
 }
 
-void PrintPackageValue(PCWSTR key, HRESULT hr, const boolean& value)
+void PrintValue(PCWSTR key, HRESULT hr, const boolean& value)
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -1082,14 +1126,14 @@ void PrintPackages(
 {
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
         return;
     }
 
     std::uint32_t packagesCount{};
     if (FAILED_LOG(hr = packages->get_Size(&packagesCount)))
     {
-        PrintPackageKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
         return;
     }
     wprintf(L"%-30ls : %u package%ls\n", key, packagesCount, packagesCount == 1 ? L"" : L"s");
@@ -1097,7 +1141,7 @@ void PrintPackages(
     auto allocation{ wil::make_unique_cotaskmem_nothrow<HSTRING[]>(packagesCount) };
     if (!allocation)
     {
-        PrintPackageKeyValueError(key, E_OUTOFMEMORY);
+        PrintKeyValueError(key, E_OUTOFMEMORY);
         return;
     }
     wil::unique_cotaskmem_array_ptr<wil::unique_hstring> packageFullNames{ allocation.release(), packagesCount };
@@ -1107,19 +1151,19 @@ void PrintPackages(
         wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackage> package;
         if (FAILED_LOG(hr = packages->GetAt(index, package.put())))
         {
-            PrintPackageKeyValueError(key, hr);
+            PrintKeyValueError(key, hr);
             continue;
         }
         wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageId> packageId;
         if (FAILED_LOG(hr = package->get_Id(packageId.put())))
         {
-            PrintPackageKeyValueError(key, hr);
+            PrintKeyValueError(key, hr);
             continue;
         }
         wil::unique_hstring packageFullNameAsHString;
         if (FAILED_LOG(hr = packageId->get_FullName(&packageFullNames[index])))
         {
-            PrintPackageKeyValueError(key, hr);
+            PrintKeyValueError(key, hr);
             continue;
         }
     }
@@ -1154,7 +1198,7 @@ void PrintPackageUsers(
     HRESULT hr{ LOG_IF_FAILED(values->First(&valuesIterator)) };
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(L"    ", hr);
+        PrintKeyValueError(L"    ", hr);
         return;
     }
 
@@ -1162,7 +1206,7 @@ void PrintPackageUsers(
     hr = LOG_IF_FAILED(valuesIterator->get_HasCurrent(&hasCurrent));
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(L"    ", hr);
+        PrintKeyValueError(L"    ", hr);
         return;
     }
 
@@ -1172,14 +1216,14 @@ void PrintPackageUsers(
         hr = LOG_IF_FAILED(valuesIterator->get_Current(wil::out_param(packageUserInformation)));
         if (FAILED(hr))
         {
-            PrintPackageKeyValueError(L"    ", hr);
+            PrintKeyValueError(L"    ", hr);
             break;
         }
         ABI::Windows::Management::Deployment::PackageInstallState installState{};
         hr = LOG_IF_FAILED(packageUserInformation->get_InstallState(&installState));
         if (FAILED(hr))
         {
-            PrintPackageKeyValueError(L"    ", hr);
+            PrintKeyValueError(L"    ", hr);
             break;
         }
         PCWSTR installStateAsString{ ToString(installState) };
@@ -1187,7 +1231,7 @@ void PrintPackageUsers(
         hr = LOG_IF_FAILED(packageUserInformation->get_UserSecurityId(wil::out_param(userSecurityIdAsHString)));
         if (FAILED(hr))
         {
-            PrintPackageKeyValueError(L"    ", hr);
+            PrintKeyValueError(L"    ", hr);
             break;
         }
         PCWSTR userSecurityIdAsString{ WindowsGetStringRawBuffer(userSecurityIdAsHString.get(), nullptr) };
@@ -1235,7 +1279,7 @@ void PrintPackageUsers(
         hr = LOG_IF_FAILED(valuesIterator->MoveNext(&hasCurrent));
         if (FAILED(hr))
         {
-            PrintPackageKeyValueError(L"    ", hr);
+            PrintKeyValueError(L"    ", hr);
             break;
         }
     }
@@ -1261,7 +1305,7 @@ void PrintPackagePhysicalPath(
 {
     if (FAILED(hr) || wil::string_is_null_or_empty(packagePath))
     {
-        PrintPackageValue(key);
+        PrintValue(key);
     }
     else
     {
@@ -1270,32 +1314,32 @@ void PrintPackagePhysicalPath(
             nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr) };
         if (!file)
         {
-            PrintPackageKeyValueError(key, LOG_LAST_ERROR());
+            PrintKeyValueError(key, LOG_LAST_ERROR());
         }
         else
         {
             DWORD length{ GetFinalPathNameByHandleW(file.get(), nullptr, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) };
             if (length == 0)
             {
-                PrintPackageKeyValueError(key, LOG_LAST_ERROR());
+                PrintKeyValueError(key, LOG_LAST_ERROR());
             }
             else
             {
                 auto physicalPath{ wil::make_unique_cotaskmem_nothrow<WCHAR[]>(length) };
                 if (!physicalPath)
                 {
-                    PrintPackageKeyValueError(key, E_OUTOFMEMORY);
+                    PrintKeyValueError(key, E_OUTOFMEMORY);
                 }
                 else
                 {
                     length = GetFinalPathNameByHandleW(file.get(), physicalPath.get(), length, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
                     if (length == 0)
                     {
-                        PrintPackageKeyValueError(key, LOG_LAST_ERROR());
+                        PrintKeyValueError(key, LOG_LAST_ERROR());
                     }
                     else
                     {
-                        PrintPackageValue(key, S_OK, physicalPath.get());
+                        PrintValue(key, S_OK, physicalPath.get());
                     }
                 }
             }
@@ -1326,67 +1370,67 @@ void PrintPackage(
     wil::unique_hstring packageFullNameHString;
     const HRESULT hrPackageFullName{ LOG_IF_FAILED(packageId->get_FullName(wil::out_param(packageFullNameHString))) };
     PCWSTR packageFullName{ WindowsGetStringRawBuffer(packageFullNameHString.get(), nullptr) };
-    PrintPackageValue(L"    PackageFullName", hrPackageFullName, packageFullName);
+    PrintValue(L"    PackageFullName", hrPackageFullName, packageFullName);
     wil::unique_hstring packageFamilyNameHString;
     HRESULT hrPackageFamilyName{ LOG_IF_FAILED(packageId->get_FamilyName(wil::out_param(packageFamilyNameHString))) };
     PCWSTR packageFamilyName{ WindowsGetStringRawBuffer(packageFamilyNameHString.get(), nullptr) };
-    PrintPackageValue(L"    PackageFamilyName", hrPackageFamilyName, packageFamilyName);
+    PrintValue(L"    PackageFamilyName", hrPackageFamilyName, packageFamilyName);
     wil::unique_hstring string;
     HRESULT hr{ LOG_IF_FAILED(packageId->get_Name(wil::out_param(string))) };
-    PrintPackageValue(L"    Name", hr, string);
+    PrintValue(L"    Name", hr, string);
     ABI::Windows::ApplicationModel::PackageVersion version{};
-    PrintPackageValue(L"    Version", LOG_IF_FAILED(packageId->get_Version(&version)), version);
+    PrintValue(L"    Version", LOG_IF_FAILED(packageId->get_Version(&version)), version);
     ABI::Windows::System::ProcessorArchitecture architecture{ ABI::Windows::System::ProcessorArchitecture_Unknown };
-    PrintPackageValue(L"    Architecture", LOG_IF_FAILED(packageId->get_Architecture(&architecture)), architecture);
+    PrintValue(L"    Architecture", LOG_IF_FAILED(packageId->get_Architecture(&architecture)), architecture);
     hr = LOG_IF_FAILED(packageId->get_ResourceId(wil::out_param(string)));
-    PrintPackageValue(L"    ResourceId", hr, string);
+    PrintValue(L"    ResourceId", hr, string);
     hr = LOG_IF_FAILED(packageId->get_Publisher(wil::out_param(string)));
-    PrintPackageValue(L"    Publisher", hr, string);
+    PrintValue(L"    Publisher", hr, string);
     hr = LOG_IF_FAILED(packageId->get_PublisherId(wil::out_param(string)));
-    PrintPackageValue(L"    PublisherId", hr, string);
+    PrintValue(L"    PublisherId", hr, string);
 
     wprintf(L"Metadata\n");
     ABI::Windows::Foundation::DateTime dateTime{};
-    PrintPackageValue(L"    InstalledDate", LOG_IF_FAILED(package.package3()->get_InstalledDate(&dateTime)), dateTime, localTimeZone);
+    PrintValue(L"    InstalledDate", LOG_IF_FAILED(package.package3()->get_InstalledDate(&dateTime)), dateTime, localTimeZone);
     boolean boolean{};
-    PrintPackageValue(L"    IsDevelopmentMode", LOG_IF_FAILED(package.package2()->get_IsDevelopmentMode(&boolean)), boolean);
+    PrintValue(L"    IsDevelopmentMode", LOG_IF_FAILED(package.package2()->get_IsDevelopmentMode(&boolean)), boolean);
     ABI::Windows::Management::Deployment::PackageTypes packageType{};
-    PrintPackageValue(L"    IsStub", LOG_IF_FAILED(package.package8()->get_IsStub(&boolean)), boolean);
-    PrintPackageValue(L"    PackageType", LOG_IF_FAILED(ToPackageType(package, packageType)), packageType);
+    PrintValue(L"    IsStub", LOG_IF_FAILED(package.package8()->get_IsStub(&boolean)), boolean);
+    PrintValue(L"    PackageType", LOG_IF_FAILED(ToPackageType(package, packageType)), packageType);
     hr = LOG_IF_FAILED(package.package9()->get_SourceUriSchemeName(wil::out_param(string)));
-    PrintPackageValue(L"    SourceUriSchemeName", hr, string);
+    PrintValue(L"    SourceUriSchemeName", hr, string);
 
     wprintf(L"Display\n");
     hr = LOG_IF_FAILED(package.package2()->get_DisplayName(wil::out_param(string)));
-    (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintPackageValue(L"    DisplayName") : PrintPackageValue(L"    DisplayName", hr, string);
+    (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintValue(L"    DisplayName") : PrintValue(L"    DisplayName", hr, string);
     hr = LOG_IF_FAILED(package.package2()->get_Description(wil::out_param(string)));
-    (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintPackageValue(L"    Description") : PrintPackageValue(L"    Description", hr, string);
+    (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintValue(L"    Description") : PrintValue(L"    Description", hr, string);
     hr = LOG_IF_FAILED(package.package2()->get_PublisherDisplayName(wil::out_param(string)));
-    (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintPackageValue(L"    PublisherDisplayName") : PrintPackageValue(L"    PublisherDisplayName", hr, string);
+    (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintValue(L"    PublisherDisplayName") : PrintValue(L"    PublisherDisplayName", hr, string);
 
     wprintf(L"Location\n");
     hr = LOG_IF_FAILED(package.package8()->get_EffectivePath(wil::out_param(string)));
-    PrintPackageValue(L"    EffectivePath", hr, string);
+    PrintValue(L"    EffectivePath", hr, string);
     wil::unique_hstring installedPathHString;
     HRESULT hrInstalledPath{ LOG_IF_FAILED(package.package8()->get_InstalledPath(wil::out_param(installedPathHString))) };
     PCWSTR installedPath{ WindowsGetStringRawBuffer(installedPathHString.get(), nullptr) };
-    PrintPackageValue(L"    InstalledPath", hrInstalledPath, installedPath);
+    PrintValue(L"    InstalledPath", hrInstalledPath, installedPath);
     wil::unique_hstring mutablePathHString;
     HRESULT hrMutablePath{ LOG_IF_FAILED(package.package8()->get_MutablePath(wil::out_param(mutablePathHString))) };
     PCWSTR mutablePath{ WindowsGetStringRawBuffer(installedPathHString.get(), nullptr) };
-    PrintPackageValue(L"    MutablePath", hrMutablePath, mutablePath);
+    PrintValue(L"    MutablePath", hrMutablePath, mutablePath);
     wil::unique_hstring machineExternalPathHString;
     HRESULT hrMachineExternalPath{ LOG_IF_FAILED(package.package8()->get_MachineExternalPath(wil::out_param(machineExternalPathHString))) };
     PCWSTR machineExternalPath{ WindowsGetStringRawBuffer(machineExternalPathHString.get(), nullptr) };
-    PrintPackageValue(L"    MachineExternalPath", hrMachineExternalPath, machineExternalPath);
+    PrintValue(L"    MachineExternalPath", hrMachineExternalPath, machineExternalPath);
     wil::unique_hstring userExternalPathHString;
     HRESULT hrUserExternalPath{ LOG_IF_FAILED(package.package8()->get_UserExternalPath(wil::out_param(userExternalPathHString))) };
     PCWSTR userExternalPath{ WindowsGetStringRawBuffer(userExternalPathHString.get(), nullptr) };
-    PrintPackageValue(L"    UserExternalPath", hrUserExternalPath, userExternalPath);
+    PrintValue(L"    UserExternalPath", hrUserExternalPath, userExternalPath);
     wil::unique_hstring effectiveExternalPathHString;
     HRESULT hrEffectiveExternalPath{ LOG_IF_FAILED(package.package8()->get_EffectiveExternalPath(wil::out_param(effectiveExternalPathHString))) };
     PCWSTR effectiveExternalPath{ WindowsGetStringRawBuffer(effectiveExternalPathHString.get(), nullptr) };
-    PrintPackageValue(L"    EffectiveExternalPath", hrEffectiveExternalPath, effectiveExternalPath);
+    PrintValue(L"    EffectiveExternalPath", hrEffectiveExternalPath, effectiveExternalPath);
 
     wprintf(L"Physical Location\n");
     PrintPackagePhysicalPath(L"    InstalledPath", hrInstalledPath, installedPath);
@@ -1399,13 +1443,13 @@ void PrintPackage(
     hr = LOG_IF_FAILED(::DeriveAppContainerSidFromAppContainerName(packageFamilyName, wil::out_param(packageSid)));
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(L"    PackageSID", hr);
+        PrintKeyValueError(L"    PackageSID", hr);
     }
     else
     {
         wil::unique_hlocal_string packageSidAsString;
         hr = wil::security::to_string(packageSid.get(), packageSidAsString);
-        PrintPackageValue(L"    PackageSID", hr, packageSidAsString.get());
+        PrintValue(L"    PackageSID", hr, packageSidAsString.get());
     }
 
     wprintf(L"Signing\n");
@@ -1413,8 +1457,8 @@ void PrintPackage(
     hr = LOG_IF_FAILED(::GetStagedPackageOrigin(packageFullName, &packageOrigin));
     if (FAILED(hr))
     {
-        PrintPackageKeyValueError(L"    IsSigned", hr);
-        PrintPackageKeyValueError(L"    PackageOrigin", hr);
+        PrintKeyValueError(L"    IsSigned", hr);
+        PrintKeyValueError(L"    PackageOrigin", hr);
     }
     else
     {
@@ -1422,15 +1466,15 @@ void PrintPackage(
                              (packageOrigin == ::PackageOrigin_Store) ||
                              (packageOrigin == ::PackageOrigin_DeveloperSigned) ||
                              (packageOrigin == ::PackageOrigin_LineOfBusiness) };
-        PrintPackageValue(L"    IsSigned", hr, isSigned);
-        PrintPackageValue(L"    PackageOrigin", hr, packageOrigin);
+        PrintValue(L"    IsSigned", hr, isSigned);
+        PrintValue(L"    PackageOrigin", hr, packageOrigin);
     }
     ABI::Windows::ApplicationModel::PackageSignatureKind signatureKind{};
-    PrintPackageValue(L"    PackageSignatureKind", LOG_IF_FAILED(package.package4()->get_SignatureKind(&signatureKind)), signatureKind);
+    PrintValue(L"    PackageSignatureKind", LOG_IF_FAILED(package.package4()->get_SignatureKind(&signatureKind)), signatureKind);
 
     wprintf(L"State\n");
     wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageStatus> status;
-    PrintPackageValue(L"    Status", LOG_IF_FAILED(package.package3()->get_Status(status.put())), status);
+    PrintValue(L"    Status", LOG_IF_FAILED(package.package3()->get_Status(status.put())), status);
     HRESULT hrIsProvisioned{ E_NOTIMPL };
     bool isProvisioned{};
     if (packageManager9)
@@ -1439,7 +1483,7 @@ void PrintPackage(
         hr = LOG_IF_FAILED(FindProvisionedPackageFamilyNames(packageManager9, provisionedPackageFamilyNames));
         if (FAILED(hr))
         {
-            PrintPackageKeyValueError(L"    IsProvisioned", hr);
+            PrintKeyValueError(L"    IsProvisioned", hr);
             hrIsProvisioned = hr;
         }
         else
@@ -1452,21 +1496,21 @@ void PrintPackage(
                     break;
                 }
             }
-            PrintPackageValue(L"    IsProvisioned", S_OK, isProvisioned);
+            PrintValue(L"    IsProvisioned", S_OK, isProvisioned);
         }
     }
-    PrintPackageValue(L"    IsPinned", S_OK, L"? ==> https://github.com/microsoft/WindowsAppSDK/pull/6379");
+    PrintValue(L"    IsPinned", S_OK, L"? ==> https://github.com/microsoft/WindowsAppSDK/pull/6379");
     if (user)
     {
-        PrintPackageValue(L"    User", hr, user);
+        PrintValue(L"    User", hr, user);
     }
     if (!packageFullName)
     {
-        PrintPackageKeyValueError(L"    RemovalPending", hrPackageFullName);
+        PrintKeyValueError(L"    RemovalPending", hrPackageFullName);
     }
     else if (!packageManager12)
     {
-        PrintPackageValue(L"    RemovalPending", S_OK, L"N/A (requires Windows 11 24H2 (build 26100) or newer)");
+        PrintValue(L"    RemovalPending", S_OK, L"N/A (requires Windows 11 24H2 (build 26100) or newer)");
     }
     else
     {
@@ -1494,12 +1538,12 @@ void PrintPackage(
                         }
                     }
                 }
-                PrintPackageValue(L"    RemovalPending", hr, value.get());
+                PrintValue(L"    RemovalPending", hr, value.get());
             }
         }
         else
         {
-            PrintPackageValue(L"    RemovalPending", LOG_IF_FAILED(packageManager12->IsPackageRemovalPending(packageFullNameHString.get(), &boolean)), boolean);
+            PrintValue(L"    RemovalPending", LOG_IF_FAILED(packageManager12->IsPackageRemovalPending(packageFullNameHString.get(), &boolean)), boolean);
         }
     }
 
@@ -1511,7 +1555,7 @@ void PrintPackage(
         hr = packageManager->FindUsers(packageFullNameHString.get(), packageUserInformations.put());
         if (FAILED(hr))
         {
-            PrintPackageKeyValueError(L"    ", hr);
+            PrintKeyValueError(L"    ", hr);
         }
         else
         {
@@ -1524,10 +1568,10 @@ void PrintPackage(
         wprintf(L"Dependencies\n");
         if (!packageFullName)
         {
-            PrintPackageKeyValueError(L"    HostRuntimeDependency", hrPackageFullName);
-            PrintPackageKeyValueError(L"    Optional", hrPackageFullName);
-            PrintPackageKeyValueError(L"    PackageDependency", hrPackageFullName);
-            PrintPackageKeyValueError(L"    Resource", hrPackageFullName);
+            PrintKeyValueError(L"    HostRuntimeDependency", hrPackageFullName);
+            PrintKeyValueError(L"    Optional", hrPackageFullName);
+            PrintKeyValueError(L"    PackageDependency", hrPackageFullName);
+            PrintKeyValueError(L"    Resource", hrPackageFullName);
         }
         else
         {
@@ -1545,7 +1589,7 @@ void PrintPackage(
         {
             if (!packageFamilyName)
             {
-                PrintPackageKeyValueError(L"    HostRuntimeDependency", hrPackageFamilyName);
+                PrintKeyValueError(L"    HostRuntimeDependency", hrPackageFamilyName);
             }
             else
             {
@@ -1554,7 +1598,7 @@ void PrintPackage(
                 hr = FindPackageDependencies(packageFamilyName, packageDependencyIdsCount, wil::out_param(packageDependencyIds));
                 if (FAILED(hr))
                 {
-                    PrintPackageKeyValueError(L"    Dynamic", hr);
+                    PrintKeyValueError(L"    Dynamic", hr);
                 }
                 else
                 {
@@ -1564,7 +1608,7 @@ void PrintPackage(
                         PCWSTR packageDependencyId{ packageDependencyIds[index] };
                         wil::unique_process_heap_ptr<WCHAR[]> resolvedPackageFullName;
                         hr = LOG_IF_FAILED(::GetPackageDependencyResolvedToPackageFullName(packageDependencyId, wil::out_param(resolvedPackageFullName)));
-                        PrintPackageValue(L"        ", packageDependencyId, hr, resolvedPackageFullName.get());
+                        PrintValue(L"        ", packageDependencyId, hr, resolvedPackageFullName.get());
                         if (SUCCEEDED(hr))
                         {
                             UINT32 processIdsCount{};
@@ -1572,7 +1616,7 @@ void PrintPackage(
                             hr = LOG_IF_FAILED(::GetProcessesUsingPackageDependency(packageDependencyId, nullptr, FALSE, &processIdsCount, wil::out_param(processIds)));
                             if (FAILED(hr))
                             {
-                                PrintPackageError(L"            ", hr);
+                                PrintError(L"            ", hr);
                             }
                             else
                             {
@@ -1616,9 +1660,9 @@ void PrintPackage(
         }
         if (!packageFullName)
         {
-            PrintPackageKeyValueError(L"    HostRuntimesDependency", hrPackageFullName);
-            PrintPackageKeyValueError(L"    Optional", hrPackageFullName);
-            PrintPackageKeyValueError(L"    PackageDependency", hrPackageFullName);
+            PrintKeyValueError(L"    HostRuntimesDependency", hrPackageFullName);
+            PrintKeyValueError(L"    Optional", hrPackageFullName);
+            PrintKeyValueError(L"    PackageDependency", hrPackageFullName);
         }
         else
         {
@@ -1644,7 +1688,7 @@ void PrintPackage(
         }
         if (!packageFullName)
         {
-            PrintPackageKeyValueError(L"    Resource", hrPackageFullName);
+            PrintKeyValueError(L"    Resource", hrPackageFullName);
         }
         else
         {
@@ -2136,6 +2180,36 @@ HRESULT Command_App_Activate(int argc, wchar_t* argv[])
     return S_OK;
 }
 
+void PrintApplication(
+    ABI::Windows::ApplicationModel::Core::IAppListEntry* appListEntry,
+    PCWSTR applicationUserModelId,
+    PCWSTR packageRelativeApplicationId,
+    PCWSTR packageFamilyName,
+    PCWSTR packageFullName)
+{
+    wprintf(L"Identity\n");
+    PrintValue(4, -30, L"AppUserModelId", applicationUserModelId);
+    PrintValue(4, -30, L"PackageFamilyName", packageFamilyName);
+    PrintValue(4, -30, L"PackageFullName", packageFullName);
+    PrintValue(4, -30, L"PackageRelativeApplicationId", packageRelativeApplicationId);
+
+    wprintf(L"Display\n");
+    wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IAppDisplayInfo> appDisplayInfo;
+    HRESULT hr{ LOG_IF_FAILED(appListEntry->get_DisplayInfo(appDisplayInfo.put())) };
+    if (FAILED(hr))
+    {
+        PrintError(L"    ", hr);
+    }
+    else
+    {
+        wil::unique_hstring string;
+        hr = LOG_IF_FAILED(appDisplayInfo->get_DisplayName(wil::out_param(string)));
+        (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintValue(4, -30, L"DisplayName") : PrintValue(4, -30, L"DisplayName", hr, string);
+        hr = LOG_IF_FAILED(appDisplayInfo->get_Description(wil::out_param(string)));
+        (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintValue(4, -30, L"Description") : PrintValue(4, -30, L"Description", hr, string);
+    }
+}
+
 HRESULT Command_App_Exists(int argc, wchar_t* argv[])
 {
     constexpr auto help_string{ help_Command_App_Exists };
@@ -2192,9 +2266,9 @@ HRESULT Command_App_Exists(int argc, wchar_t* argv[])
         {
             glob_packageFullName = arg + (ARRAYSIZE(L"--glob:packagefullname=") - 1);
         }
-        else if (wil::string_starts_with(arg, L"--glob:praid="))
+        else if (wil::string_starts_with(arg, L"--glob:packagerelativeapplicationid="))
         {
-            glob_packageRelativeApplicationId = arg + (ARRAYSIZE(L"--glob:praid=") - 1);
+            glob_packageRelativeApplicationId = arg + (ARRAYSIZE(L"--glob:packagerelativeapplicationid=") - 1);
         }
         else if (wil::string_starts_with(arg, L"--max-version="))
         {
@@ -2266,6 +2340,11 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
     enum class ApplicationDisplayFormat { Full = 0, ApplicationUserModelId = 1, Table = 2 };
 
     Architecture architectures{ Architecture::None };
+    PCWSTR exclude_applicationUserModelId{};
+    PCWSTR exclude_packageFamilyName{};
+    PCWSTR exclude_packageFullName{};
+    PCWSTR exclude_packageName{};
+    PCWSTR exclude_packageRelativeApplicationId{};
     ApplicationDisplayFormat format{};
     PCWSTR glob_applicationUserModelId{};
     PCWSTR glob_packageFamilyName{};
@@ -2292,6 +2371,30 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
                 UnknownArgument(arg);
             }
         }
+        else if (wil::string_starts_with(arg, L"--exclude="))
+        {
+            exclude_applicationUserModelId = arg + (ARRAYSIZE(L"--exclude=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:appusermodelid="))
+        {
+            exclude_applicationUserModelId = arg + (ARRAYSIZE(L"--exclude:appusermodelid=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagename="))
+        {
+            exclude_packageName = arg + (ARRAYSIZE(L"--exclude:packagename=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagefamilyname="))
+        {
+            exclude_packageFamilyName = arg + (ARRAYSIZE(L"--exclude:packagefamilyname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagefullname="))
+        {
+            exclude_packageFullName = arg + (ARRAYSIZE(L"--exclude:packagefullname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagerelativeapplicationid="))
+        {
+            exclude_packageRelativeApplicationId = arg + (ARRAYSIZE(L"--exclude:packagerelativeapplicationid=") - 1);
+        }
         else if (CompareStringOrdinal(arg, -1, L"--format=full", -1, FALSE) == CSTR_EQUAL)
         {
             format = ApplicationDisplayFormat::Full;
@@ -2312,10 +2415,6 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
         {
             glob_applicationUserModelId = arg + (ARRAYSIZE(L"--glob:appusermodelid=") - 1);
         }
-        else if (wil::string_starts_with(arg, L"--glob="))
-        {
-            glob_packageName = arg + (ARRAYSIZE(L"--glob=") - 1);
-        }
         else if (wil::string_starts_with(arg, L"--glob:packagename="))
         {
             glob_packageName = arg + (ARRAYSIZE(L"--glob:packagename=") - 1);
@@ -2328,9 +2427,9 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
         {
             glob_packageFullName = arg + (ARRAYSIZE(L"--glob:packagefullname=") - 1);
         }
-        else if (wil::string_starts_with(arg, L"--glob:praid="))
+        else if (wil::string_starts_with(arg, L"--glob:packagerelativeapplicationid="))
         {
-            glob_packageRelativeApplicationId = arg + (ARRAYSIZE(L"--glob:praid=") - 1);
+            glob_packageRelativeApplicationId = arg + (ARRAYSIZE(L"--glob:packagerelativeapplicationid=") - 1);
         }
         else if (wil::string_starts_with(arg, L"--max-version="))
         {
@@ -2408,6 +2507,13 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
     }
 
     std::uint32_t countDisplayed{};
+    std::uint32_t countPackages{};
+
+    if (format == ApplicationDisplayFormat::Table)
+    {
+        wprintf(L"AppUserModelId                                               PackageFullName\n"
+                L"------------------------------------------------------------ ---------------\n");
+    }
 
     wil::com_ptr_nothrow<IInspectable> inspectablePackageManager;
     wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager> packageManager;
@@ -2465,28 +2571,23 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
 
         wil::unique_hstring packageFullNameAsHString;
         PCWSTR packageFullName{};
-        if (!wil::string_is_null_or_empty(glob_packageFullName) ||
-            (format == ApplicationDisplayFormat::ApplicationUserModelId))
+        if (!wil::string_is_null_or_empty(exclude_packageFullName) ||
+            !wil::string_is_null_or_empty(glob_packageFullName) ||
+            (format == ApplicationDisplayFormat::Full) ||
+            (format == ApplicationDisplayFormat::Table))
         {
             RETURN_IF_FAILED(packageId->get_FullName(wil::out_param(packageFullNameAsHString)));
             packageFullName = WindowsGetStringRawBuffer(packageFullNameAsHString.get(), nullptr);
-        }
 
-        wil::unique_hstring packageFamilyNameAsHString;
-        PCWSTR packageFamilyName{};
-        if (!wil::string_is_null_or_empty(glob_packageFamilyName) ||
-            (format == ApplicationDisplayFormat::ApplicationUserModelId))
-        {
-            RETURN_IF_FAILED(packageId->get_FamilyName(wil::out_param(packageFamilyNameAsHString)));
-            packageFamilyName = WindowsGetStringRawBuffer(packageFamilyNameAsHString.get(), nullptr);
-        }
-
-        if (!wil::string_is_null_or_empty(glob_applicationUserModelId) ||
-            !wil::string_is_null_or_empty(glob_packageName) ||
-            !wil::string_is_null_or_empty(glob_packageFullName) ||
-            !wil::string_is_null_or_empty(glob_packageFamilyName) ||
-            !wil::string_is_null_or_empty(glob_packageRelativeApplicationId))
-        {
+            if (!wil::string_is_null_or_empty(exclude_packageFullName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageFullName, exclude_packageFullName, match));
+                if (match)
+                {
+                    continue;
+                }
+            }
             if (!wil::string_is_null_or_empty(glob_packageFullName))
             {
                 bool match{};
@@ -2496,7 +2597,27 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
                     continue;
                 }
             }
+        }
 
+        wil::unique_hstring packageFamilyNameAsHString;
+        PCWSTR packageFamilyName{};
+        if (!wil::string_is_null_or_empty(exclude_packageFamilyName) ||
+            !wil::string_is_null_or_empty(glob_packageFamilyName) ||
+            (format == ApplicationDisplayFormat::Full) ||
+            (format == ApplicationDisplayFormat::Table))
+        {
+            RETURN_IF_FAILED(packageId->get_FamilyName(wil::out_param(packageFamilyNameAsHString)));
+            packageFamilyName = WindowsGetStringRawBuffer(packageFamilyNameAsHString.get(), nullptr);
+
+            if (!wil::string_is_null_or_empty(exclude_packageFamilyName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageFamilyName, exclude_packageFamilyName, match));
+                if (match)
+                {
+                    continue;
+                }
+            }
             if (!wil::string_is_null_or_empty(glob_packageFamilyName))
             {
                 bool match{};
@@ -2506,30 +2627,29 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
                     continue;
                 }
             }
+        }
 
-            if (!wil::string_is_null_or_empty(glob_packageFamilyName))
+        if (!wil::string_is_null_or_empty(exclude_packageName) || !wil::string_is_null_or_empty(glob_packageName))
+        {
+            wil::unique_hstring nameAsHString;
+            RETURN_IF_FAILED(packageId->get_Name(wil::out_param(nameAsHString)));
+            PCWSTR name{ WindowsGetStringRawBuffer(nameAsHString.get(), nullptr) };
+            if (!wil::string_is_null_or_empty(exclude_packageName))
             {
                 bool match{};
-                RETURN_IF_FAILED(wil::glob(packageFamilyName, glob_packageFamilyName, match));
-                if (!match)
+                RETURN_IF_FAILED(wil::glob(name, exclude_packageName, match));
+                if (match)
                 {
                     continue;
                 }
             }
-
             if (!wil::string_is_null_or_empty(glob_packageName))
             {
-                wil::unique_hstring nameAsHString;
-                RETURN_IF_FAILED(packageId->get_Name(wil::out_param(nameAsHString)));
-                PCWSTR name{ WindowsGetStringRawBuffer(nameAsHString.get(), nullptr) };
-                if (name)
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(name, glob_packageName, match));
+                if (!match)
                 {
-                    bool match{};
-                    RETURN_IF_FAILED(wil::glob(name, glob_packageName, match));
-                    if (!match)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
             }
         }
@@ -2556,44 +2676,88 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
             }
         }
 
-        ++countDisplayed;
+        ++countPackages;
 
-        if (format == ApplicationDisplayFormat::Full)
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackage8> package8;
+        RETURN_IF_FAILED(package.query_to(package8.put()));
+        wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IVectorView<ABI::Windows::ApplicationModel::Core::AppListEntry*>> appListEntries;
+        RETURN_IF_FAILED(package8->GetAppListEntries(appListEntries.put()));
+        std::uint32_t appListEntriesCount{};
+        RETURN_IF_FAILED(appListEntries->get_Size(&appListEntriesCount));
+
+        for (std::uint32_t appListEntryIndex = 0; appListEntryIndex < appListEntriesCount; ++appListEntryIndex)
         {
-            wprintf(L"#%u\n", countDisplayed);
-            PackageX packageX;
-            RETURN_IF_FAILED(PackageX::Make(package.get(), packageX));
-            wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager9> packageManager9;
-            wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager12> packageManager12;
-            if (!packageManager)
+            wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::Core::IAppListEntry> appListEntry;
+            RETURN_IF_FAILED(appListEntries->GetAt(appListEntryIndex, appListEntry.put()));
+            wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::Core::IAppListEntry2> appListEntry2;
+            RETURN_IF_FAILED(appListEntry.query_to(appListEntry2.put()));
+            wil::unique_hstring applicationUserModelIdAsHString;
+            RETURN_IF_FAILED(appListEntry2->get_AppUserModelId(wil::out_param(applicationUserModelIdAsHString)));
+            PCWSTR applicationUserModelId{ WindowsGetStringRawBuffer(applicationUserModelIdAsHString.get(), nullptr) };
+            if (!wil::string_is_null_or_empty(exclude_applicationUserModelId))
             {
-                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager.put()));
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(applicationUserModelId, exclude_applicationUserModelId, match));
+                if (match)
+                {
+                    continue;
+                }
             }
-            HRESULT hr{ LOG_IF_FAILED(inspectablePackageManager.query_to(&packageManager9)) };
-            if (SUCCEEDED(hr))
+            if (!wil::string_is_null_or_empty(glob_applicationUserModelId))
             {
-                hr = LOG_IF_FAILED(inspectablePackageManager.query_to(&packageManager12));
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(applicationUserModelId, glob_applicationUserModelId, match));
+                if (!match)
+                {
+                    continue;
+                }
             }
-            if (hr == E_NOINTERFACE)
+            wchar_t parsedPackageFamilyName[PACKAGE_FAMILY_NAME_MAX_LENGTH]{};
+            std::uint32_t parsedPackageFamilyNameLength{ ARRAYSIZE(parsedPackageFamilyName) };
+            wchar_t packageRelativeApplicationId[PACKAGE_RELATIVE_APPLICATION_ID_MAX_LENGTH]{};
+            std::uint32_t packageRelativeApplicationIdLength{ ARRAYSIZE(packageRelativeApplicationId) };
+            RETURN_IF_WIN32_ERROR_MSG(::ParseApplicationUserModelId(applicationUserModelId, &parsedPackageFamilyNameLength, parsedPackageFamilyName, &packageRelativeApplicationIdLength, packageRelativeApplicationId), "%ls", applicationUserModelId);
+            if (!wil::string_is_null_or_empty(exclude_packageRelativeApplicationId))
             {
-                hr = S_OK;
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageRelativeApplicationId, exclude_packageRelativeApplicationId, match));
+                if (match)
+                {
+                    continue;
+                }
             }
-            PrintPackage(packageX, packageId.get(), timeZoneIsLocal, user, packageManager.get(), packageManager9.get(), packageManager12.get());
-            wprintf(L"\n");
-        }
-        else if (format == ApplicationDisplayFormat::ApplicationUserModelId)
-        {
-            wprintf(L"%ls\n", packageFullName);
-        }
-        else if (format == ApplicationDisplayFormat::Table)
-        {
-            wprintf(L"%ls\n", packageFamilyName);
+            if (!wil::string_is_null_or_empty(glob_packageRelativeApplicationId))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageRelativeApplicationId, glob_packageRelativeApplicationId, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+
+            ++countDisplayed;
+
+            if (format == ApplicationDisplayFormat::Full)
+            {
+                wprintf(L"#%u\n", countDisplayed);
+                PrintApplication(appListEntry.get(), applicationUserModelId, packageRelativeApplicationId, packageFamilyName, packageFullName);
+                wprintf(L"\n");
+            }
+            else if (format == ApplicationDisplayFormat::ApplicationUserModelId)
+            {
+                wprintf(L"%ls\n", applicationUserModelId);
+            }
+            else if (format == ApplicationDisplayFormat::Table)
+            {
+                wprintf(L"%-60ls %ls\n", applicationUserModelId, packageFullName);
+            }
         }
     }
 
     if (summary)
     {
-        wprintf(L"%u package%ls\n", countDisplayed, countDisplayed == 1 ? L"" : L"s");
+        wprintf(L"%u applications%ls in %u package%ls\n", countDisplayed, countDisplayed == 1 ? L"" : L"s", countPackages, countPackages == 1 ? L"" : L"s");
     }
 
     return S_OK;
@@ -4670,31 +4834,31 @@ HRESULT Command_File_Metadata(int argc, wchar_t* argv[])
         wprintf(L"Identity\n");
         wil::unique_cotaskmem_ptr<WCHAR[]> string;
         HRESULT hr{ manifestPackageId->GetPackageFullName(wil::out_param(string)) };
-        PrintPackageValue(L"    PackageFullName", hr, string.get());
+        PrintValue(L"    PackageFullName", hr, string.get());
         wil::unique_cotaskmem_ptr<WCHAR[]> packageFamilyName;
         hr = manifestPackageId->GetPackageFamilyName(wil::out_param(packageFamilyName));
-        PrintPackageValue(L"    PackageFamilyName", hr, packageFamilyName.get());
+        PrintValue(L"    PackageFamilyName", hr, packageFamilyName.get());
         hr = manifestPackageId->GetName(wil::out_param(string));
-        PrintPackageValue(L"    Name", hr, string.get());
+        PrintValue(L"    Name", hr, string.get());
         std::uint64_t version{};
         hr = manifestPackageId->GetVersion(&version);
         const auto packageVersion{ reinterpret_cast<ABI::Windows::ApplicationModel::PackageVersion*>(&version) };
-        PrintPackageValue(L"    Version", hr, *packageVersion);
+        PrintValue(L"    Version", hr, *packageVersion);
         wil::com_ptr_nothrow<IAppxManifestPackageId2> manifestPackageId2;
         RETURN_IF_FAILED(manifestPackageId.query_to(manifestPackageId2.put()));
         APPX_PACKAGE_ARCHITECTURE2 architecture{ APPX_PACKAGE_ARCHITECTURE2_UNKNOWN };
         hr = manifestPackageId2->GetArchitecture2(&architecture);
-        PrintPackageValue(L"    Architecture", hr, architecture);
+        PrintValue(L"    Architecture", hr, architecture);
         hr = manifestPackageId->GetResourceId(wil::out_param(string));
-        PrintPackageValue(L"    ResourceId", hr, string ? string.get() : L"");
+        PrintValue(L"    ResourceId", hr, string ? string.get() : L"");
         hr = manifestPackageId->GetPublisher(wil::out_param(string));
-        PrintPackageValue(L"    Publisher", hr, string.get());
+        PrintValue(L"    Publisher", hr, string.get());
         wchar_t name[PACKAGE_NAME_MAX_LENGTH + 1]{};
         std::uint32_t nameLength{ ARRAYSIZE(name) };
         wchar_t publisherId[PACKAGE_PUBLISHERID_MAX_LENGTH + 1]{};
         std::uint32_t publisherIdLength{ ARRAYSIZE(publisherId) };
         hr = HRESULT_FROM_WIN32(::PackageNameAndPublisherIdFromFamilyName(packageFamilyName.get(), &nameLength, name, &publisherIdLength, publisherId));
-        PrintPackageValue(L"    PublisherId", hr, publisherId);
+        PrintValue(L"    PublisherId", hr, publisherId);
     }
 
     if (WI_IsFlagSet(include, MetadataInclude::Display))
@@ -4704,11 +4868,11 @@ HRESULT Command_File_Metadata(int argc, wchar_t* argv[])
             wprintf(L"Display\n");
             wil::unique_cotaskmem_ptr<WCHAR[]> string;
             HRESULT hr{ manifestProperties->GetStringValue(L"DisplayName", wil::out_param(string)) };
-            PrintPackageValue(L"    DisplayName", hr, string ? string.get() : L"");
+            PrintValue(L"    DisplayName", hr, string ? string.get() : L"");
             hr = manifestProperties->GetStringValue(L"Description", wil::out_param(string));
-            PrintPackageValue(L"    Description", hr, string ? string.get() : L"");
+            PrintValue(L"    Description", hr, string ? string.get() : L"");
             hr = manifestProperties->GetStringValue(L"PublisherDisplayName", wil::out_param(string));
-            PrintPackageValue(L"    PublisherDisplayName", hr, string ? string.get() : L"");
+            PrintValue(L"    PublisherDisplayName", hr, string ? string.get() : L"");
         }
     }
 
@@ -4733,13 +4897,13 @@ HRESULT Command_File_Metadata(int argc, wchar_t* argv[])
                     wprintf(L"    #%u\n", ++index);
                     wil::unique_cotaskmem_ptr<WCHAR[]> string;
                     HRESULT hr{ application->GetAppUserModelId(wil::out_param(string)) };
-                    PrintPackageValue(L"    AppUserModelId", hr, string ? string.get() : L"");
+                    PrintValue(L"    AppUserModelId", hr, string ? string.get() : L"");
                     hr = application->GetStringValue(L"DisplayName", wil::out_param(string));
-                    PrintPackageValue(L"    DisplayName", hr, string ? string.get() : L"");
+                    PrintValue(L"    DisplayName", hr, string ? string.get() : L"");
                     hr = application->GetStringValue(L"Description", wil::out_param(string));
-                    PrintPackageValue(L"    Description", hr, string ? string.get() : L"");
+                    PrintValue(L"    Description", hr, string ? string.get() : L"");
                     hr = application->GetStringValue(L"Executable", wil::out_param(string));
-                    PrintPackageValue(L"    ID", hr, string ? string.get() : L"");
+                    PrintValue(L"    ID", hr, string ? string.get() : L"");
                     RETURN_IF_FAILED(applications->MoveNext(&hasCurrent));
                 }
             }
@@ -4762,13 +4926,13 @@ HRESULT Command_File_Metadata(int argc, wchar_t* argv[])
                     wprintf(L"    #%u\n", ++index);
                     wil::unique_cotaskmem_ptr<WCHAR[]> string;
                     HRESULT hr{ dependency->GetName(wil::out_param(string)) };
-                    PrintPackageValue(L"    Name", hr, string ? string.get() : L"");
+                    PrintValue(L"    Name", hr, string ? string.get() : L"");
                     hr = dependency->GetPublisher(wil::out_param(string));
-                    PrintPackageValue(L"    Publisher", hr, string ? string.get() : L"");
+                    PrintValue(L"    Publisher", hr, string ? string.get() : L"");
                     std::uint64_t version{};
                     hr = dependency->GetMinVersion(&version);
                     const auto minVersion{ reinterpret_cast<ABI::Windows::ApplicationModel::PackageVersion*>(&version) };
-                    PrintPackageValue(L"    MinVersion", hr, *minVersion);
+                    PrintValue(L"    MinVersion", hr, *minVersion);
                     RETURN_IF_FAILED(dependencies->MoveNext(&hasCurrent));
                 }
             }
