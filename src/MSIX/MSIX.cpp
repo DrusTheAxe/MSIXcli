@@ -2236,15 +2236,15 @@ HRESULT Command_App_Exists(int argc, wchar_t* argv[])
 {
     constexpr auto help_string{ help_Command_App_Exists };
 
-    if (argc < 4)
-    {
-        Help(help_string);
-    }
-
-    PCWSTR applicationUserModelId{ argv[3] };
-    HelpIf(applicationUserModelId, help_string);
+    enum class ApplicationDisplayFormat { Full = 0, ApplicationUserModelId = 1, Table = 2 };
 
     Architecture architectures{ Architecture::None };
+    PCWSTR exclude_applicationUserModelId{};
+    PCWSTR exclude_packageFamilyName{};
+    PCWSTR exclude_packageFullName{};
+    PCWSTR exclude_packageName{};
+    PCWSTR exclude_packageRelativeApplicationId{};
+    ApplicationDisplayFormat format{};
     PCWSTR glob_applicationUserModelId{};
     PCWSTR glob_packageFamilyName{};
     PCWSTR glob_packageFullName{};
@@ -2254,9 +2254,10 @@ HRESULT Command_App_Exists(int argc, wchar_t* argv[])
     UINT64 max_version{ UINT64_MAX };
     UINT64 min_version{};
     ABI::Windows::Management::Deployment::PackageTypes packageTypes{};
+    bool summary{ true };
     PCWSTR user{};
 
-    int argn{ 4 };
+    int argn{ 3 };
     for (; argn < argc; ++argn)
     {
         PCWSTR arg{ argv[argn] };
@@ -2268,13 +2269,49 @@ HRESULT Command_App_Exists(int argc, wchar_t* argv[])
                 UnknownArgument(arg);
             }
         }
-        else if (wil::string_starts_with(arg, L"--glob:appusermodelid="))
+        else if (wil::string_starts_with(arg, L"--exclude="))
         {
-            glob_applicationUserModelId = arg + (ARRAYSIZE(L"--glob:appusermodelid=") - 1);
+            exclude_applicationUserModelId = arg + (ARRAYSIZE(L"--exclude=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:appusermodelid="))
+        {
+            exclude_applicationUserModelId = arg + (ARRAYSIZE(L"--exclude:appusermodelid=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagename="))
+        {
+            exclude_packageName = arg + (ARRAYSIZE(L"--exclude:packagename=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagefamilyname="))
+        {
+            exclude_packageFamilyName = arg + (ARRAYSIZE(L"--exclude:packagefamilyname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagefullname="))
+        {
+            exclude_packageFullName = arg + (ARRAYSIZE(L"--exclude:packagefullname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagerelativeapplicationid="))
+        {
+            exclude_packageRelativeApplicationId = arg + (ARRAYSIZE(L"--exclude:packagerelativeapplicationid=") - 1);
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--format=full", -1, FALSE) == CSTR_EQUAL)
+        {
+            format = ApplicationDisplayFormat::Full;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--format=appusermodelid", -1, FALSE) == CSTR_EQUAL)
+        {
+            format = ApplicationDisplayFormat::ApplicationUserModelId;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--format=table", -1, FALSE) == CSTR_EQUAL)
+        {
+            format = ApplicationDisplayFormat::Table;
         }
         else if (wil::string_starts_with(arg, L"--glob="))
         {
             glob_applicationUserModelId = arg + (ARRAYSIZE(L"--glob=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:appusermodelid="))
+        {
+            glob_applicationUserModelId = arg + (ARRAYSIZE(L"--glob:appusermodelid=") - 1);
         }
         else if (wil::string_starts_with(arg, L"--glob:packagename="))
         {
@@ -2308,8 +2345,12 @@ HRESULT Command_App_Exists(int argc, wchar_t* argv[])
         }
         else if (wil::string_starts_with(arg, L"--package-type="))
         {
-            packageTypes = ToPackageTypes(arg + (ARRAYSIZE(L"--package-type=") - 1));
-            if (packageTypes == PackageTypes_Error)
+            packageTypes = ToPackageTypes(arg + (ARRAYSIZE(L"--package-type=") - 1), L"*mo");
+            if (packageTypes == ABI::Windows::Management::Deployment::PackageTypes_All)
+            {
+                packageTypes = ABI::Windows::Management::Deployment::PackageTypes_Main | ABI::Windows::Management::Deployment::PackageTypes_Optional;
+            }
+            else if (packageTypes == PackageTypes_Error)
             {
                 UnknownArgument(arg);
             }
@@ -2317,6 +2358,10 @@ HRESULT Command_App_Exists(int argc, wchar_t* argv[])
         else if (wil::string_starts_with(arg, L"--user="))
         {
             user = arg + (ARRAYSIZE(L"--user=") - 1);
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--no-summary", -1, FALSE) == CSTR_EQUAL)
+        {
+            summary = false;
         }
         else if (CompareStringOrdinal(arg, -1, L"--", -1, FALSE) == CSTR_EQUAL)
         {
@@ -2343,6 +2388,10 @@ HRESULT Command_App_Exists(int argc, wchar_t* argv[])
     }
     if (argn < argc)
     {
+        glob_applicationUserModelId = argv[argn++];
+    }
+    if (argn < argc)
+    {
         UnknownArgument(argv[argn]);
     }
 
@@ -2351,8 +2400,235 @@ HRESULT Command_App_Exists(int argc, wchar_t* argv[])
         ShowLogo();
     }
 
-    //TODO Command_App_Exists
-    return S_OK;
+    bool exists{};
+
+    wil::com_ptr_nothrow<IInspectable> inspectablePackageManager;
+    wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager> packageManager;
+    wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IIterable<ABI::Windows::ApplicationModel::Package*>> iterablePackages;
+    {
+        RETURN_IF_FAILED(ActivateInstance(inspectablePackageManager, RuntimeClass_Windows_Management_Deployment_PackageManager));
+
+        // Choose the optimal FindPackage*() variant given our inputs/options
+        if (CompareStringOrdinal(user, -1, L"*", -1, FALSE) == CSTR_EQUAL)
+        {
+            // No user context i.e. all packages on the machine
+            if (packageTypes == ABI::Windows::Management::Deployment::PackageTypes_None)
+            {
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager.put()));
+                RETURN_IF_FAILED(packageManager->FindPackages(iterablePackages.put()));
+            }
+            else
+            {
+                wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager2> packageManager2;
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager2.put()));
+                RETURN_IF_FAILED(packageManager2->FindPackagesWithPackageTypes(packageTypes, iterablePackages.put()));
+            }
+        }
+        else
+        {
+            // User context
+            HSTRING_HEADER userHeader{};
+            HSTRING userHString{};
+            RETURN_IF_FAILED(wil::to_hstring_reference(user ? user : L"", userHeader, userHString));
+            if (packageTypes == ABI::Windows::Management::Deployment::PackageTypes_None)
+            {
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager.put()));
+                RETURN_IF_FAILED(packageManager->FindPackagesByUserSecurityId(userHString, iterablePackages.put()));
+            }
+            else
+            {
+                wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPackageManager2> packageManager2;
+                RETURN_IF_FAILED(inspectablePackageManager.query_to(packageManager2.put()));
+                RETURN_IF_FAILED(packageManager2->FindPackagesByUserSecurityIdWithPackageTypes(userHString, packageTypes, iterablePackages.put()));
+            }
+        }
+    }
+    wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IVector<ABI::Windows::ApplicationModel::Package*>> packages;
+    RETURN_IF_FAILED(iterablePackages.query_to(&packages));
+
+    std::uint32_t packagesCount{};
+    RETURN_IF_FAILED(packages->get_Size(&packagesCount));
+    for (std::uint32_t index = 0; index < packagesCount; ++index)
+    {
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackage> package;
+        RETURN_IF_FAILED(packages->GetAt(index, package.put()));
+
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageId> packageId;
+        RETURN_IF_FAILED(package->get_Id(packageId.put()));
+
+        wil::unique_hstring packageFullNameAsHString;
+        PCWSTR packageFullName{};
+        if (!wil::string_is_null_or_empty(exclude_packageFullName) ||
+            !wil::string_is_null_or_empty(glob_packageFullName) ||
+            (format == ApplicationDisplayFormat::Full) ||
+            (format == ApplicationDisplayFormat::Table))
+        {
+            RETURN_IF_FAILED(packageId->get_FullName(wil::out_param(packageFullNameAsHString)));
+            packageFullName = WindowsGetStringRawBuffer(packageFullNameAsHString.get(), nullptr);
+
+            if (!wil::string_is_null_or_empty(exclude_packageFullName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageFullName, exclude_packageFullName, match));
+                if (match)
+                {
+                    continue;
+                }
+            }
+            if (!wil::string_is_null_or_empty(glob_packageFullName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageFullName, glob_packageFullName, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+        }
+
+        wil::unique_hstring packageFamilyNameAsHString;
+        PCWSTR packageFamilyName{};
+        if (!wil::string_is_null_or_empty(exclude_packageFamilyName) ||
+            !wil::string_is_null_or_empty(glob_packageFamilyName) ||
+            (format == ApplicationDisplayFormat::Full) ||
+            (format == ApplicationDisplayFormat::Table))
+        {
+            RETURN_IF_FAILED(packageId->get_FamilyName(wil::out_param(packageFamilyNameAsHString)));
+            packageFamilyName = WindowsGetStringRawBuffer(packageFamilyNameAsHString.get(), nullptr);
+
+            if (!wil::string_is_null_or_empty(exclude_packageFamilyName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageFamilyName, exclude_packageFamilyName, match));
+                if (match)
+                {
+                    continue;
+                }
+            }
+            if (!wil::string_is_null_or_empty(glob_packageFamilyName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageFamilyName, glob_packageFamilyName, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+        }
+
+        if (!wil::string_is_null_or_empty(exclude_packageName) || !wil::string_is_null_or_empty(glob_packageName))
+        {
+            wil::unique_hstring nameAsHString;
+            RETURN_IF_FAILED(packageId->get_Name(wil::out_param(nameAsHString)));
+            PCWSTR name{ WindowsGetStringRawBuffer(nameAsHString.get(), nullptr) };
+            if (!wil::string_is_null_or_empty(exclude_packageName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(name, exclude_packageName, match));
+                if (match)
+                {
+                    continue;
+                }
+            }
+            if (!wil::string_is_null_or_empty(glob_packageName))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(name, glob_packageName, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+        }
+
+        if ((max_version != UINT64_MAX) || (min_version != 0))
+        {
+            ABI::Windows::ApplicationModel::PackageVersion packageVersion{};
+            RETURN_IF_FAILED(packageId->get_Version(&packageVersion));
+            const auto version{ ToVersion(packageVersion) };
+            if ((version < min_version) || (version > max_version))
+            {
+                continue;
+            }
+        }
+
+        if (architectures != Architecture::None)
+        {
+            ABI::Windows::System::ProcessorArchitecture processorArchitecture{};
+            RETURN_IF_FAILED(packageId->get_Architecture(&processorArchitecture));
+            const Architecture architecture{ ToArchitecture(processorArchitecture) };
+            if (WI_AreAllFlagsClear(architectures, architecture))
+            {
+                continue;
+            }
+        }
+
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackage8> package8;
+        RETURN_IF_FAILED(package.query_to(package8.put()));
+        wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IVectorView<ABI::Windows::ApplicationModel::Core::AppListEntry*>> appListEntries;
+        RETURN_IF_FAILED(package8->GetAppListEntries(appListEntries.put()));
+        std::uint32_t appListEntriesCount{};
+        RETURN_IF_FAILED(appListEntries->get_Size(&appListEntriesCount));
+
+        for (std::uint32_t appListEntryIndex = 0; appListEntryIndex < appListEntriesCount; ++appListEntryIndex)
+        {
+            wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::Core::IAppListEntry> appListEntry;
+            RETURN_IF_FAILED(appListEntries->GetAt(appListEntryIndex, appListEntry.put()));
+            wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::Core::IAppListEntry2> appListEntry2;
+            RETURN_IF_FAILED(appListEntry.query_to(appListEntry2.put()));
+            wil::unique_hstring applicationUserModelIdAsHString;
+            RETURN_IF_FAILED(appListEntry2->get_AppUserModelId(wil::out_param(applicationUserModelIdAsHString)));
+            PCWSTR applicationUserModelId{ WindowsGetStringRawBuffer(applicationUserModelIdAsHString.get(), nullptr) };
+            if (!wil::string_is_null_or_empty(exclude_applicationUserModelId))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(applicationUserModelId, exclude_applicationUserModelId, match));
+                if (match)
+                {
+                    continue;
+                }
+            }
+            if (!wil::string_is_null_or_empty(glob_applicationUserModelId))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(applicationUserModelId, glob_applicationUserModelId, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+            wchar_t parsedPackageFamilyName[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1]{};
+            std::uint32_t parsedPackageFamilyNameLength{ ARRAYSIZE(parsedPackageFamilyName) };
+            wchar_t packageRelativeApplicationId[PACKAGE_RELATIVE_APPLICATION_ID_MAX_LENGTH]{};
+            std::uint32_t packageRelativeApplicationIdLength{ ARRAYSIZE(packageRelativeApplicationId) };
+            RETURN_IF_WIN32_ERROR_MSG(::ParseApplicationUserModelId(applicationUserModelId, &parsedPackageFamilyNameLength, parsedPackageFamilyName, &packageRelativeApplicationIdLength, packageRelativeApplicationId), "%ls", applicationUserModelId);
+            if (!wil::string_is_null_or_empty(exclude_packageRelativeApplicationId))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageRelativeApplicationId, exclude_packageRelativeApplicationId, match));
+                if (match)
+                {
+                    continue;
+                }
+            }
+            if (!wil::string_is_null_or_empty(glob_packageRelativeApplicationId))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(packageRelativeApplicationId, glob_packageRelativeApplicationId, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+
+            exists = true;
+            break;
+        }
+    }
+
+    wprintf(L"Matching application(s)%ls found\n", exists ? L"" : L" not");
+
+    return exists ? S_OK : S_FALSE;
 }
 
 HRESULT Command_App_List(int argc, wchar_t* argv[])
@@ -2729,7 +3005,7 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
                     continue;
                 }
             }
-            wchar_t parsedPackageFamilyName[PACKAGE_FAMILY_NAME_MAX_LENGTH]{};
+            wchar_t parsedPackageFamilyName[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1]{};
             std::uint32_t parsedPackageFamilyNameLength{ ARRAYSIZE(parsedPackageFamilyName) };
             wchar_t packageRelativeApplicationId[PACKAGE_RELATIVE_APPLICATION_ID_MAX_LENGTH]{};
             std::uint32_t packageRelativeApplicationIdLength{ ARRAYSIZE(packageRelativeApplicationId) };
