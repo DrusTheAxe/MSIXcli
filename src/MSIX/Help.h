@@ -15,7 +15,7 @@ constexpr PCWSTR help_Command_App{
     L"\n"
     L"Commands:\n"
     L"  activate <APPUSERMODELID>  Activate an application\n"
-    L"  exists <APPUSERMODELID>    Check if an application exists\n"
+    L"  exists                     Check if an application exists\n"
     L"  list                       Display applications in packages registered for the user\n"
     L"  run <APPEXECUTIONALIAS>    Run an application\n"
 };
