@@ -301,12 +301,16 @@ HRESULT ToPackageType(
 }
 
 constexpr auto PackageTypes_Error{ ABI::Windows::Management::Deployment::PackageTypes_Xap };
-ABI::Windows::Management::Deployment::PackageTypes ToPackageTypes(PCWSTR string)
+ABI::Windows::Management::Deployment::PackageTypes ToPackageTypes(PCWSTR string, PCWSTR allowed = L"*mfrbo")
 {
     auto packageTypes{ ABI::Windows::Management::Deployment::PackageTypes_None };
     for (auto c = *string; c != L'\0'; c = *++string)
     {
-        if (c == L'*')
+        if (wcschr(allowed, c) == nullptr)
+        {
+            return PackageTypes_Error;
+        }
+        else if (c == L'*')
         {
             return ABI::Windows::Management::Deployment::PackageTypes_All;
         }
@@ -451,10 +455,10 @@ HRESULT TryParseInteger(PCWSTR value, std::uint32_t& integer, PCWSTR& endOfParse
 {
     wchar_t* endOfString{};
     const auto n{ wcstoul(value, &endOfString, 10) };
+    endOfParse = endOfString;
     RETURN_HR_IF(E_INVALIDARG, (errno != 0));
     RETURN_HR_IF(E_INVALIDARG, n > UINT32_MAX);
     integer = static_cast<std::uint32_t>(n);
-    endOfParse = endOfString;
     return S_OK;
 }
 
@@ -462,14 +466,26 @@ HRESULT TryParseInteger(PCWSTR value, std::uint16_t& integer, PCWSTR& endOfParse
 {
     wchar_t* endOfString{};
     const auto n{ wcstoul(value, &endOfString, 10) };
+    endOfParse = endOfString;
     RETURN_HR_IF(E_INVALIDARG, (errno != 0));
     RETURN_HR_IF(E_INVALIDARG, n > UINT16_MAX);
     integer = static_cast<std::uint16_t>(n);
-    endOfParse = endOfString;
     return S_OK;
 }
 
-HRESULT ToVersion(PCWSTR value, std::uint64_t& version)
+constexpr std::uint64_t ToVersion(
+    std::uint16_t a,
+    std::uint16_t b,
+    std::uint16_t c,
+    std::uint16_t d)
+{
+    return (static_cast<std::uint64_t>(a) << 48) |
+           (static_cast<std::uint64_t>(b) << 32) |
+           (static_cast<std::uint64_t>(c) << 16) |
+           static_cast<std::uint64_t>(d);
+}
+
+HRESULT ToVersion(PCWSTR value, std::uint64_t& version, bool allowWildcard=false)
 {
     if (wil::string_starts_with(value, L"0x"))
     {
@@ -479,7 +495,7 @@ HRESULT ToVersion(PCWSTR value, std::uint64_t& version)
     }
     else
     {
-        if ((value[0] == L'*') && (value[0] == L'\0'))
+        if (allowWildcard && (value[0] == L'*') && (value[1] == L'\0'))
         {
             version = 0xFFFFFFFFFFFFFFFFllu;
         }
@@ -491,7 +507,7 @@ HRESULT ToVersion(PCWSTR value, std::uint64_t& version)
             RETURN_HR_IF(E_INVALIDARG, *endOfParse != L'.');
             version = static_cast<std::uint64_t>(n) << 48;
             value = endOfParse + 1;
-            if ((value[0] == L'*') && (value[0] == L'\0'))
+            if (allowWildcard && (value[0] == L'*') && (value[1] == L'\0'))
             {
                 version |= 0x0000FFFFFFFFFFFFllu;
             }
@@ -501,7 +517,7 @@ HRESULT ToVersion(PCWSTR value, std::uint64_t& version)
                 RETURN_HR_IF(E_INVALIDARG, *endOfParse != L'.');
                 version |= static_cast<std::uint64_t>(n) << 32;
                 value = endOfParse + 1;
-                if ((value[0] == L'*') && (value[0] == L'\0'))
+                if (allowWildcard && (value[0] == L'*') && (value[1] == L'\0'))
                 {
                     version |= 0x00000000FFFFFFFFllu;
                 }
@@ -511,7 +527,7 @@ HRESULT ToVersion(PCWSTR value, std::uint64_t& version)
                     RETURN_HR_IF(E_INVALIDARG, *endOfParse != L'.');
                     version |= static_cast<std::uint64_t>(n) << 16;
                     value = endOfParse + 1;
-                    if ((value[0] == L'*') && (value[0] == L'\0'))
+                    if (allowWildcard && (value[0] == L'*') && (value[1] == L'\0'))
                     {
                         version |= 0x000000000000FFFFllu;
                     }
@@ -525,6 +541,12 @@ HRESULT ToVersion(PCWSTR value, std::uint64_t& version)
             }
         }
     }
+    return S_OK;
+}
+
+HRESULT ToMaxVersion(PCWSTR value, std::uint64_t& version)
+{
+    RETURN_IF_FAILED(ToVersion(value, version, true));
     return S_OK;
 }
 
@@ -2272,7 +2294,7 @@ HRESULT Command_App_Exists(int argc, wchar_t* argv[])
         }
         else if (wil::string_starts_with(arg, L"--max-version="))
         {
-            if (FAILED(ToVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
+            if (FAILED(ToMaxVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
             {
                 UnknownArgument(arg);
             }
@@ -2356,7 +2378,6 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
     UINT64 min_version{};
     ABI::Windows::Management::Deployment::PackageTypes packageTypes{};
     bool summary{ true };
-    bool timeZoneIsLocal{ true };
     PCWSTR user{};
 
     int argn{ 3 };
@@ -2433,7 +2454,7 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
         }
         else if (wil::string_starts_with(arg, L"--max-version="))
         {
-            if (FAILED(ToVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
+            if (FAILED(ToMaxVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
             {
                 UnknownArgument(arg);
             }
@@ -2447,19 +2468,15 @@ HRESULT Command_App_List(int argc, wchar_t* argv[])
         }
         else if (wil::string_starts_with(arg, L"--package-type="))
         {
-            packageTypes = ToPackageTypes(arg + (ARRAYSIZE(L"--package-type=") - 1));
-            if (packageTypes == PackageTypes_Error)
+            packageTypes = ToPackageTypes(arg + (ARRAYSIZE(L"--package-type=") - 1), L"*mo");
+            if (packageTypes == ABI::Windows::Management::Deployment::PackageTypes_All)
+            {
+                packageTypes = ABI::Windows::Management::Deployment::PackageTypes_Main | ABI::Windows::Management::Deployment::PackageTypes_Optional;
+            }
+            else if (packageTypes == PackageTypes_Error)
             {
                 UnknownArgument(arg);
             }
-        }
-        else if (CompareStringOrdinal(arg, -1, L"--timezone=local", -1, FALSE) == CSTR_EQUAL)
-        {
-            timeZoneIsLocal = true;
-        }
-        else if (CompareStringOrdinal(arg, -1, L"--timezone=utc", -1, FALSE) == CSTR_EQUAL)
-        {
-            timeZoneIsLocal = false;
         }
         else if (wil::string_starts_with(arg, L"--user="))
         {
@@ -5617,7 +5634,7 @@ HRESULT Command_Package_List(int argc, wchar_t* argv[])
         }
         else if (wil::string_starts_with(arg, L"--max-version="))
         {
-            if (FAILED(ToVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
+            if (FAILED(ToMaxVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
             {
                 UnknownArgument(arg);
             }
@@ -7201,7 +7218,7 @@ HRESULT Command_Provision_List(int argc, wchar_t* argv[])
         }
         else if (wil::string_starts_with(arg, L"--max-version="))
         {
-            if (FAILED(ToVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
+            if (FAILED(ToMaxVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
             {
                 UnknownArgument(arg);
             }
