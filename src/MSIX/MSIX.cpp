@@ -343,6 +343,12 @@ ABI::Windows::Management::Deployment::PackageTypes ToPackageTypes(PCWSTR string,
     return packageTypes;
 }
 
+void PrintError(int indentLength, HRESULT hr)
+{
+    wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
+    wprintf(L"%*ls***ERROR 0x%08X %ls", indentLength, L"", hr, message.get());
+}
+
 void PrintError(PCWSTR prefix, HRESULT hr)
 {
     wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
@@ -381,6 +387,11 @@ void PrintValue(PCWSTR key)
 void PrintValue(PCWSTR prefix, PCWSTR key)
 {
     wprintf(L"%ls%-30ls :\n", prefix, key);
+}
+
+void PrintValue(int indentLength, PCWSTR value)
+{
+    wprintf(L"%*s%ls\n", indentLength, L"", value);
 }
 
 void PrintValue(int indentLength, int keyLength, PCWSTR key)
@@ -2229,6 +2240,76 @@ void PrintApplication(
         (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintValue(4, -30, L"DisplayName") : PrintValue(4, -30, L"DisplayName", hr, string);
         hr = LOG_IF_FAILED(appDisplayInfo->get_Description(wil::out_param(string)));
         (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) ? PrintValue(4, -30, L"Description") : PrintValue(4, -30, L"Description", hr, string);
+    }
+
+    wprintf(L"FileTypeAssociations\n");
+    wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::Core::IAppListEntry4> appListEntry4;
+    hr = LOG_IF_FAILED(appListEntry->QueryInterface(IID_PPV_ARGS(appListEntry4.put())));
+    if (FAILED(hr))
+    {
+        if (hr == E_NOTIMPL)
+        {
+            PrintValue(4, L"N/A");
+        }
+        else
+        {
+            PrintError(4, hr);
+        }
+    }
+    else
+    {
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IAppInfo> appInfo;
+        hr = LOG_IF_FAILED(appListEntry4->get_AppInfo(appInfo.put()));
+        if (FAILED(hr))
+        {
+            if (hr == REGDB_E_CLASSNOTREG)
+            {
+                PrintValue(4, L"N/A");
+            }
+            else
+            {
+                PrintError(4, hr);
+            }
+        }
+        else
+        {
+            wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IAppInfo4> appInfo4;
+            hr = LOG_IF_FAILED(appInfo.query_to(appInfo4.put()));
+            if (FAILED(hr))
+            {
+                if (hr == E_NOTIMPL)
+                {
+                    PrintValue(4, L"N/A");
+                }
+                PrintError(4, hr);
+            }
+            else
+            {
+                std::uint32_t fileExtensionsCount{};
+                HSTRING* fileExtensionsArray{};
+                hr = LOG_IF_FAILED(appInfo4->get_SupportedFileExtensions(&fileExtensionsCount, &fileExtensionsArray));
+                if (FAILED(hr))
+                {
+                    PrintError(4, hr);
+                }
+                else if (fileExtensionsCount == 0)
+                {
+                    PrintValue(4, L"---");
+                }
+                else
+                {
+                    wil::unique_cotaskmem_array_ptr<HSTRING> fileExtensions;
+                    fileExtensions.reset(fileExtensionsArray, fileExtensionsCount);
+                    wprintf(L"   ");
+                    for (const auto& fileExtension : fileExtensions)
+                    {
+                        PCWSTR fileExtensionAsString{ WindowsGetStringRawBuffer(fileExtension, nullptr) };
+                        wprintf(L" %ls", fileExtensionAsString);
+                    }
+                    wprintf(L"\n");
+                }
+            }
+        }
     }
 }
 
