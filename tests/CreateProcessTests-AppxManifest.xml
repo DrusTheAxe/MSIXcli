@@ -6,69 +6,43 @@
    xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
    xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
    xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
-   xmlns:uap17="http://schemas.microsoft.com/appx/manifest/uap/windows10/17"
    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
    xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
-   IgnorableNamespaces="uap uap3 uap5 uap10 uap17 rescap desktop mp">
+   IgnorableNamespaces="uap uap3 uap5 uap10 rescap desktop mp">
   <mp:PhoneIdentity PhoneProductId="00000000-0000-0000-0000-000000000000" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
-  <Identity Name="37849TrollCaveEnterprises.MSIXcli"
-    ProcessorArchitecture="$architecture$"
+  <Identity Name="Test.CreateProcesses"
+    ProcessorArchitecture="x64"
     Publisher="CN=3E30C666-25E6-43DE-85CB-AE8C73750032"
-    Version="$version$.0" />
+    Version="1.0.0.0" />
   <Properties>
-    <DisplayName>MSIXcli</DisplayName>
+    <DisplayName>Test.CreateProcesses</DisplayName>
     <PublisherDisplayName>Troll Cave Enterprises</PublisherDisplayName>
-    <Description>Building a better tomorrow &lt;del&gt;tomorrow&lt;/del&gt; today</Description>
-    <Logo>msixcli-100x100.png</Logo>
-    <uap10:PackageIntegrity>
-      <uap10:Content Enforcement="on"/>
-    </uap10:PackageIntegrity>
-    <uap17:UpdateWhileInUse>defer</uap17:UpdateWhileInUse>
+    <Logo>logo.png</Logo>
   </Properties>
   <Resources>
     <Resource Language="en-us" />
   </Resources>
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.28000.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.26100.0" MaxVersionTested="10.0.28000.0" />
   </Dependencies>
   <Capabilities>
     <rescap:Capability Name="runFullTrust"/>
   </Capabilities>
   <Applications>
-    <Application Id="msix" Executable="msix.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+    <Application Id="CreateProcess.Console" Executable="createprocess-console.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
       <uap3:VisualElements
             BackgroundColor="transparent"
-            DisplayName="MSIX CLI"
-            Square150x150Logo="msix-100x100.png"
-            Square44x44Logo="msix-48x48.png"
-            Description="MSIX package management"
+            DisplayName="Test CreateProcess Console"
+            Square150x150Logo="logo.png"
+            Square44x44Logo="logo.png"
+            Description="Test CreateProcess Console"
             AppListEntry="none">
-        <uap:SplashScreen BackgroundColor="transparent" Image="msix-100x100.png" uap5:Optional="true"/>
+        <uap:SplashScreen BackgroundColor="transparent" Image="logo.png" uap5:Optional="true"/>
       </uap3:VisualElements>
       <Extensions>
         <uap3:Extension Category="windows.appExecutionAlias">
           <uap3:AppExecutionAlias>
-            <desktop:ExecutionAlias Alias="msix.exe"/>
-            <desktop:ExecutionAlias Alias="msixcli.exe"/>
-          </uap3:AppExecutionAlias>
-        </uap3:Extension>
-      </Extensions>
-    </Application>
-    <Application Id="msixadmin" Executable="msixadmin.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
-      <uap3:VisualElements
-            BackgroundColor="transparent"
-            DisplayName="MSIX Admin CLI"
-            Square150x150Logo="msixadmin-100x100.png"
-            Square44x44Logo="msixadmin-48x48.png"
-            Description="MSIX package management (admin privileged functionality)"
-            AppListEntry="none">
-        <uap:SplashScreen BackgroundColor="transparent" Image="msixadmin-100x100.png" uap5:Optional="true"/>
-      </uap3:VisualElements>
-      <Extensions>
-        <uap3:Extension Category="windows.appExecutionAlias">
-          <uap3:AppExecutionAlias>
-            <desktop:ExecutionAlias Alias="msixadmin.exe"/>
-            <desktop:ExecutionAlias Alias="msixadmincli.exe"/>
+            <desktop:ExecutionAlias Alias="createprocess-console.exe"/>
           </uap3:AppExecutionAlias>
         </uap3:Extension>
       </Extensions>
