@@ -462,6 +462,43 @@ void PrintValue(PCWSTR key, HRESULT hr, const wil::unique_hstring& value)
     }
 }
 
+constexpr int HexToDigit(wchar_t c)
+{
+    if ((c >= '0') && (c <= '9'))
+    {
+        return c - '0';
+    }
+    else if ((c >= 'A') && (c <= 'F'))
+    {
+        return c - 'A' + 10;
+    }
+    else if ((c >= 'a') && (c <= 'f'))
+    {
+        return c - 'f' + 10;
+    }
+    else
+    {
+        return -1;
+    }
+}
+
+inline int HexByteToInteger(PCWSTR string)
+{
+    const auto hi{ HexToDigit(*string) };
+    if (hi >= 0)
+    {
+        const auto lo{ HexToDigit(*++string) };
+        if (lo > 0)
+        {
+            if (*++string == L'\0')
+            {
+                return (hi << 4) | lo;
+            }
+        }
+    }
+    return -1;
+}
+
 HRESULT TryParseInteger(PCWSTR value, std::uint32_t& integer, PCWSTR& endOfParse)
 {
     wchar_t* endOfString{};
@@ -1922,22 +1959,7 @@ HRESULT ShowLogo()
     }
     else
     {
-        wprintf(L"Usage:\n"
-                L"  " MSIX_EXE_NAME L" <command> [arguments]\n"
-                L"\n"
-                L"Commands:\n"
-                L"  app          Application management\n"
-                L"  certificate  Certificate management\n"
-                L"  file         Package file operations\n"
-                L"  help         Help system\n"
-                L"  package      Package management\n"
-                L"  provision    Provision management\n"
-                L"  shortcut     Shortcut operations\n"
-                L"  tool         Install or manage tools that extend the MSIX experience\n"
-                L"  version      Display version\n"
-                L"  volume       Package volume management\n"
-                L"\n"
-                L"Run '" MSIX_EXE_NAME L" [command] --help' for more information on a command\n");
+        wprintf(help_Help);
     }
     ::ExitProcess(1);
 }
@@ -3142,14 +3164,27 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
     constexpr auto help_string{ help_Command_App_Run };
 
     bool absolutePath{};
-    PCWSTR currentDirectory{};
+    std::uint32_t color{};
     bool consoleNew{};
     bool consoleNone{};
+    PCWSTR currentDirectory{};
+    PCWSTR desktop{};
     bool logo{ true };
     bool newProcessGroup{};
     PCWSTR packageFamilyName{};
+    bool pinning{ true };
+    DWORD priority{};
+    std::uint32_t positionHeight{};
+    std::uint32_t positionLeft{};
+    std::uint32_t positionTop{};
+    std::uint32_t positionWidth{};
+    std::uint32_t sizeColumns{};
+    std::uint32_t sizeRows{};
     bool summary{ true };
+    PCWSTR title{};
+    bool untrusted{};
     std::uint32_t waitTimeout{};
+    std::uint32_t waitForInputIdleTimeout{ INFINITE };
     bool verbose{};
 
     int argn{ 3 };
@@ -3161,9 +3196,14 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
         {
             absolutePath = true;
         }
-        else if (wil::string_starts_with(arg, L"--current-directory="))
+        else if (wil::string_starts_with(arg, L"--color="))
         {
-            currentDirectory = arg + (ARRAYSIZE(L"--current-directory=") - 1);
+            const auto n{ HexByteToInteger(arg + (ARRAYSIZE(L"--color=") - 1)) };
+            if (color < 0)
+            {
+                UnknownArgument(arg);
+            }
+            color = static_cast<std::uint32_t>(n);
         }
         else if (CompareStringOrdinal(arg, -1, L"--console=new", -1, FALSE) == CSTR_EQUAL)
         {
@@ -3173,9 +3213,30 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
         {
             consoleNone = true;
         }
+        else if (wil::string_starts_with(arg, L"--current-directory="))
+        {
+            currentDirectory = arg + (ARRAYSIZE(L"--current-directory=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--desktop="))
+        {
+            desktop = arg + (ARRAYSIZE(L"--desktop=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--idle="))
+        {
+            PCWSTR endOfParse{};
+            if (FAILED_LOG(TryParseInteger(arg + ARRAYSIZE(L"--idle=") - 1, waitForInputIdleTimeout, endOfParse)) ||
+                (endOfParse && (*endOfParse != L'\0')))
+            {
+                UnknownArgument(arg);
+            }
+        }
         else if (CompareStringOrdinal(arg, -1, L"--new-process-group", -1, FALSE) == CSTR_EQUAL)
         {
             newProcessGroup = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--no-pinning", -1, FALSE) == CSTR_EQUAL)
+        {
+            pinning = false;
         }
         else if (CompareStringOrdinal(arg, -1, L"--no-summary", -1, FALSE) == CSTR_EQUAL)
         {
@@ -3185,6 +3246,76 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
         {
             packageFamilyName = arg + (ARRAYSIZE(L"--package=") - 1);
             absolutePath = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--priority=above-normal", -1, FALSE) == CSTR_EQUAL)
+        {
+            priority = ABOVE_NORMAL_PRIORITY_CLASS;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--priority=below-normal", -1, FALSE) == CSTR_EQUAL)
+        {
+            priority = BELOW_NORMAL_PRIORITY_CLASS;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--priority=high", -1, FALSE) == CSTR_EQUAL)
+        {
+            priority = HIGH_PRIORITY_CLASS;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--priority=idle", -1, FALSE) == CSTR_EQUAL)
+        {
+            priority = IDLE_PRIORITY_CLASS;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--priority=normal", -1, FALSE) == CSTR_EQUAL)
+        {
+            priority = NORMAL_PRIORITY_CLASS;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--priority=realtime", -1, FALSE) == CSTR_EQUAL)
+        {
+            priority = REALTIME_PRIORITY_CLASS;
+        }
+        else if (wil::string_starts_with(arg, L"--position="))
+        {
+            PCWSTR endOfParse{};
+            if (FAILED_LOG(TryParseInteger(arg + ARRAYSIZE(L"--position=") - 1, positionLeft, endOfParse)) ||
+                (endOfParse && (*endOfParse != L',')))
+            {
+                UnknownArgument(arg);
+            }
+            if (FAILED_LOG(TryParseInteger(endOfParse + 1, positionTop, endOfParse)) ||
+                (endOfParse && (*endOfParse != L',')))
+            {
+                UnknownArgument(arg);
+            }
+            if (FAILED_LOG(TryParseInteger(endOfParse + 1, positionWidth, endOfParse)) ||
+                (endOfParse && (*endOfParse != L',')))
+            {
+                UnknownArgument(arg);
+            }
+            if (FAILED_LOG(TryParseInteger(endOfParse + 1, positionHeight, endOfParse)) ||
+                (endOfParse && (*endOfParse != L'\0')))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--size="))
+        {
+            PCWSTR endOfParse{};
+            if (FAILED_LOG(TryParseInteger(arg + ARRAYSIZE(L"--size=") - 1, sizeRows, endOfParse)) ||
+                (endOfParse && (*endOfParse != L',')))
+            {
+                UnknownArgument(arg);
+            }
+            if (FAILED_LOG(TryParseInteger(endOfParse + 1, sizeColumns, endOfParse)) ||
+                (endOfParse && (*endOfParse != L'\0')))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--title="))
+        {
+            title = arg + (ARRAYSIZE(L"--title=") - 1);
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--untrusted", -1, FALSE) == CSTR_EQUAL)
+        {
+            untrusted = true;
         }
         else if (CompareStringOrdinal(arg, -1, L"--wait", -1, FALSE) == CSTR_EQUAL)
         {
@@ -3263,18 +3394,95 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
     WI_SetFlagIf(creationFlags, CREATE_NO_WINDOW, consoleNone);
     WI_SetFlagIf(creationFlags, CREATE_NEW_PROCESS_GROUP, newProcessGroup);
     STARTUPINFOW startupInfo{ sizeof(startupInfo) };
+    startupInfo.lpDesktop = const_cast<PWSTR>(desktop);
+    startupInfo.lpTitle = const_cast<PWSTR>(title);
+    if (positionLeft)
+    {
+        startupInfo.dwX = positionLeft;
+        startupInfo.dwY = positionTop;
+        WI_SetFlag(startupInfo.dwFlags, STARTF_USEPOSITION);
+    }
+    if (positionWidth)
+    {
+        startupInfo.dwXSize = positionWidth;
+        startupInfo.dwYSize = positionHeight;
+        WI_SetFlag(startupInfo.dwFlags, STARTF_USESIZE);
+    }
+    if (sizeColumns)
+    {
+        startupInfo.dwXCountChars = sizeColumns;
+        startupInfo.dwYCountChars = sizeRows;
+        WI_SetFlag(startupInfo.dwFlags, STARTF_USECOUNTCHARS);
+    }
+    if (color >= 0)
+    {
+        startupInfo.dwFillAttribute = static_cast<DWORD>(color & 0x00FF);
+        WI_SetFlag(startupInfo.dwFlags, STARTF_USEFILLATTRIBUTE);
+    }
+    WI_SetFlagIf(startupInfo.dwFlags, STARTF_PREVENTPINNING, !pinning);
+    WI_SetFlagIf(startupInfo.dwFlags, STARTF_UNTRUSTEDSOURCE, untrusted);
     wil::unique_process_information processInformation;
     if (verbose)
     {
-        wprintf(L"CreateProcess   : %ls\n"
+        wprintf(L"CommandLine     : %ls\n"
+                L"Color           : 0x%X\n"
                 L"CreationFlags   : 0x%X\n"
-                L"CurrentDirectory: %ls\n",
-                commandLine, creationFlags, currentDirectory ? currentDirectory : L"");
+                L"CurrentDirectory: %ls\n"
+                L"Desktop         : %ls\n"
+                L"Pinning         : %ls\n"
+                L"Position        : %u,%u,%u,%u\n"
+                L"ScreenBuffer    : %u,%u\n"
+                L"StartupInfoFlags: 0x%X\n"
+                L"Title           : %ls\n"
+                L"Untrusted       : %ls\n",
+                commandLine, color, creationFlags, currentDirectory ? currentDirectory : L"",
+                desktop ? desktop : L"", pinning ? L"Yes" : L"No",
+                positionLeft, positionTop, positionWidth, positionHeight, sizeColumns, sizeRows,
+                startupInfo.dwFlags, title ? title : L"", untrusted ? L"Yes" : L"No");
     }
     RETURN_IF_WIN32_BOOL_FALSE(::CreateProcessW(nullptr, const_cast<PWSTR>(commandLine), nullptr, nullptr, FALSE, creationFlags, nullptr, currentDirectory, &startupInfo, &processInformation));
+#if TODO_app_run_CREATEPROCESS
+    --environemnt=<FILE> lpEnvironment
+    creationFlags = CREATE_BREAKAWAY_FROM_JOB CREATE_DEFAULT_ERROR_MODE CREATE_PRESERVE_CODE_AUTHZ_LEVEL CREATE_SECURE_PROCESS CREATE_UNICODE_ENVIRONMENT DETACHED_PROCESS
+    startupInfo = --show=hide|normal|show-minimize|maximize|show-no-activate|show|minimize|show-min-no-activate|show-no-activate|restore|force-minimize
+                  --minimize .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_SHOWMINIMIZED
+                  --maximize .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_MAXIMIZE
+                  --noactivate .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_SHOWNOACTIVATE
+                  .dwFlags=STARTF_USESHOWWINDOW{.nCmdShow=SW_NORMAL  SW_SHOWMINNOACTIVE SW_SHOWNA}
+                  --feedback=on|off .dwFlags=STARTF_FORCEONFEEDBACK STARTF_FORCEOFFFEEDBACK
+                  .dwFlags=STARTF_USESTDHANDLES{.hStdInput .hStdOutput .hStdError}
+                  .dwFlags=STARTF_TITLEISAPPID
+    --parent-affinity .dwFlags=INHERIT_PARENT_AFFINITY
+    --affinity=hex => CreateProcess(...dwFlags=CREATE_SUSPENDED...); SetProcessAffinityMask(pi.hProcess,hex); ResumeThread(pi.hThread)
+                      if !SetProcessAffinityMask() then TerminateProcess(pi.hProcess,1);
+                      SetProcessAffinityMask requires PROCESS_SET_INFORMATION access
+    --no-child-processes PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY + PROCESS_CREATION_CHILD_PROCESS_RESTRICTED
+#endif
+#if TODO_app_run_SHELLEXECUTE
+    --elevated = ShellExecute(runas...)
+    SHELLEXECUTEINFOW
+    fMask = SEE_MASK_HMONITOR SEE_MASK_NOZONECHECKS
+    lpVerb = open | runas
+    lpFile = exe
+    lpParameters
+    lpDirectory
+    nShow = SW_NORMAL SW_SHOWMINIMIZED SW_MAXIMIZE SW_SHOWNOACTIVATE SW_SHOWMINNOACTIVE SW_SHOWNA
+    seiex.hMonitor = EnumDisplayMonitors(nullptr, nullptr, monitorEnumProc, pdata) GetMonitorInfoExW(hMonitor,&MONITORINFOEXW) .szDevice="name" WI_IsFlagSet(.dwFlags,MONITORINFOF_PRIMARY)
+#endif // TODO_app_run_SHELLEXECUTE
     if (summary)
     {
         wprintf(L"%ls is activated as process %u\n", command, processInformation.dwProcessId);
+    }
+
+    if (waitForInputIdleTimeout != INFINITE)
+    {
+        const auto rc{ ::WaitForInputIdle(processInformation.hProcess, waitForInputIdleTimeout) };
+        if (rc)
+        {
+            RETURN_HR_IF(HRESULT_FROM_WIN32(ERROR_TIMEOUT), rc == WAIT_TIMEOUT);
+            RETURN_HR_IF(E_FAIL, rc == WAIT_FAILED);
+            RETURN_HR_MSG(E_UNEXPECTED, "%u", rc);
+        }
     }
 
     if (waitTimeout)

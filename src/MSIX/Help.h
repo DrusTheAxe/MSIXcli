@@ -1,6 +1,27 @@
 // Copyright (C) Howard Kapustein. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+constexpr PCWSTR help_Help{
+    L"Usage:\n"
+    L"  " MSIX_EXE_NAME L" <command> [arguments]\n"
+    L"\n"
+    L"Commands:\n"
+    L"  app          Application management\n"
+    L"  certificate  Certificate management\n"
+    L"  dyndep       Dynamic package dependency operations\n"
+    L"  extension    Package extension operations\n"
+    L"  file         Package file operations\n"
+    L"  help         Help system\n"
+    L"  package      Package management\n"
+    L"  provision    Provision management\n"
+    L"  shortcut     Shortcut operations\n"
+    L"  tool         Install or manage tools that extend the MSIX experience\n"
+    L"  version      Display version\n"
+    L"  volume       Package volume management\n"
+    L"\n"
+    L"Run '" MSIX_EXE_NAME L" [command] --help' for more information on a command\n"
+};
+
 constexpr PCWSTR help_Command_App{
     L"Description:\n"
     L"  View or run a applications\n"
@@ -111,11 +132,20 @@ constexpr PCWSTR help_Command_App_Run{
     L"\n"
     L"Options:\n"
     L"  --absolute-path                 Run the AppExecutionAlias via absolute path\n"
-    L"  --current-directory=<PATH>      Initial current directory of the new process\n"
+    L"  --color=<COLOR>                 Default color for new process' console window\n"
     L"  --console=<new|none>            New process's console (if a console application)\n"
+    L"  --current-directory=<PATH>      Initial current directory of the new process\n"
+    L"  --desktop=<DESKTOP>             Window station and desktop where the process should be started\n"
+    L"  --idle=<TIMEOUT>                Wait until process finishes processing input and awaiting user input\n"
     L"  --new-process-group             New process is root process of a new process group\n"
     L"  --package=<PACKAGEFAMILYNAME>   Restrict AppExecutionAlias to a package family (implies --absolute-path)\n"
+    L"  --priority=<PRIORITY>           Run the process at specified priority\n"
     L"  --no-summary                    Do not display summary information\n"
+    L"  --no-pinning                    Windows created by the new process cannot be pinned on the taskbar\n"
+    L"  --position=<RECT>               Start new process' window at screen position\n"
+    L"  --size=<ROWS>,<COLUMNS>         New process' screen buffer size\n"
+    L"  --title=<TITLE>                 Title if a new console window is created\n"
+    L"  --untrusted                     The command line is untrusted (should disable potentially dangerous features)\n"
     L"  --wait[=<TIMEOUT>]              Wait for the process to end\n"
     L"  --verbose                       Display verbose diagnostic information\n"
     L"  --                              End option processing\n"
@@ -124,6 +154,9 @@ constexpr PCWSTR help_Command_App_Run{
     L"  -?, -h, --help                  Show command line help\n"
     L"\n"
     L"Arguments:\n"
+    L"  <COLOR> = BF: B=background color (hex 0-F), F=foreground color (hex 0-F)\n"
+    L"  <PRIORITY> = idle|below-normal|normal|above-normal|high|realtime\n"
+    L"  <RECT> = left,top,width,height (screen top,left = 0,0)\n"
     L"  <TIMEOUT> = milliseconds\n"
 };
 
@@ -205,6 +238,49 @@ constexpr PCWSTR help_Command_Certificate{
     L"\n"
     L"Arguments:\n"
     L"  <FILE*> can be '0x<HEX>' to specify a certificate by its SHA-256 thumbprint\n"
+};
+
+constexpr PCWSTR help_Command_Extension{
+    L"Description:\n"
+    L"  View package extensions\n"
+    L"\n"
+    L"Usage:\n"
+    L"  " MSIX_EXE_NAME L" extension <command> [options]\n"
+    L"\n"
+    L"Options:\n"
+    L"  --benchmark           Display elapsed time\n"
+    L"  -nologo, --no-logo    Do not display startup banner or copyright message\n"
+    L"  -?, -h, --help        Show command line help\n"
+    L"\n"
+    L"Commands:\n"
+    L"  app                   Display application extensions in packages registered for the user\n"
+    L"  package               Display package extensions in packages registered for the user\n"
+};
+
+constexpr PCWSTR help_Command_Extension_App{
+    L"Description:\n"
+    L"  View application extensions\n"
+    L"\n"
+    L"Usage:\n"
+    L"  " MSIX_EXE_NAME L" extension app [options]\n"
+    L"\n"
+    L"Options:\n"
+    L"  --benchmark           Display elapsed time\n"
+    L"  -nologo, --no-logo    Do not display startup banner or copyright message\n"
+    L"  -?, -h, --help        Show command line help\n"
+};
+
+constexpr PCWSTR help_Command_Extension_Package{
+    L"Description:\n"
+    L"  View application extensions\n"
+    L"\n"
+    L"Usage:\n"
+    L"  " MSIX_EXE_NAME L" extension app [options]\n"
+    L"\n"
+    L"Options:\n"
+    L"  --benchmark           Display elapsed time\n"
+    L"  -nologo, --no-logo    Do not display startup banner or copyright message\n"
+    L"  -?, -h, --help        Show command line help\n"
 };
 
 constexpr PCWSTR help_Command_File{
@@ -634,6 +710,63 @@ constexpr PCWSTR help_Command_Package_Verify{
     L"\n"
     L"Links:\n"
     L"  * https://learn.microsoft.com/uwp/api/windows.applicationmodel.package.verifycontentintegrityasync\n"
+};
+
+constexpr PCWSTR help_Command_DynamicDependency{
+    L"Description:\n"
+    L"  View or modify dynamic package dependencies\n"
+    L"\n"
+    L"Usage:\n"
+    L"  " MSIX_EXE_NAME L" dyndep <command> [options]\n"
+    L"\n"
+    L"Options:\n"
+    L"  --benchmark           Display elapsed time\n"
+    L"  -nologo, --no-logo    Do not display startup banner or copyright message\n"
+    L"  -?, -h, --help        Show command line help\n"
+    L"\n"
+    L"Commands:\n"
+    L"  create                Create a dynamic package dependency\n"
+    L"  delete                Delete a dynamic package dependency\n"
+    L"  list                  Display dynamic package dependencies\n"
+};
+
+constexpr PCWSTR help_Command_DynamicDependency_Create{
+    L"Description:\n"
+    L"  Create a dynamic package dependency\n"
+    L"\n"
+    L"Usage:\n"
+    L"  " MSIX_EXE_NAME L" dyndep create <PACKAGEDEPENDENCYID> [options]\n"
+    L"\n"
+    L"Options:\n"
+    L"  --benchmark           Display elapsed time\n"
+    L"  -nologo, --no-logo    Do not display startup banner or copyright message\n"
+    L"  -?, -h, --help        Show command line help\n"
+};
+
+constexpr PCWSTR help_Command_DynamicDependency_Delete{
+    L"Description:\n"
+    L"  Delete a dynamic package dependency\n"
+    L"\n"
+    L"Usage:\n"
+    L"  " MSIX_EXE_NAME L" dyndep create <PACKAGEDEPENDENCYID> [options]\n"
+    L"\n"
+    L"Options:\n"
+    L"  --benchmark           Display elapsed time\n"
+    L"  -nologo, --no-logo    Do not display startup banner or copyright message\n"
+    L"  -?, -h, --help        Show command line help\n"
+};
+
+constexpr PCWSTR help_Command_DynamicDependency_List{
+    L"Description:\n"
+    L"  Display dynamic package dependencies\n"
+    L"\n"
+    L"Usage:\n"
+    L"  " MSIX_EXE_NAME L" dyndep list [options]\n"
+    L"\n"
+    L"Options:\n"
+    L"  --benchmark           Display elapsed time\n"
+    L"  -nologo, --no-logo    Do not display startup banner or copyright message\n"
+    L"  -?, -h, --help        Show command line help\n"
 };
 
 constexpr PCWSTR help_Command_Provision{
