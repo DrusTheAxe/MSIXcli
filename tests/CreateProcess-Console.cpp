@@ -2,11 +2,12 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 #include <stdio.h>
+#include <string.h>
 #include <windows.h>
 
 int wmain()
 {
-    wprintf(L"CommandLine: %ls\n", GetCommandLineW());
+    PCWSTR commandLine{ GetCommandLineW() };
     STARTUPINFOW startupInfo{};
     GetStartupInfoW(&startupInfo);
     wprintf(L"CommandLine      : %ls\n"
@@ -23,7 +24,7 @@ int wmain()
             L"  dwFillAttribute: %u\n"
             L"  dwFlags        : %u\n"
             L"  wShowWindow    : %hu\n",
-            GetCommandLineW(),
+            commandLine,
             startupInfo.cb,
             startupInfo.lpDesktop ? startupInfo.lpDesktop : L"<null>",
             startupInfo.lpTitle ? startupInfo.lpTitle : L"<null>",
@@ -32,5 +33,13 @@ int wmain()
             startupInfo.dwFillAttribute,
             startupInfo.dwFlags,
             startupInfo.wShowWindow);
+
+    if (wcsstr(commandLine, L"test.wait") != nullptr)
+    {
+        wprintf(L"Press ENTER to exit");
+        wchar_t buffer[100]{};
+        fgetws(buffer, ARRAYSIZE(buffer), stdin);
+    }
+
     return 0;
 }
