@@ -3178,6 +3178,7 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
     std::uint32_t positionLeft{};
     std::uint32_t positionTop{};
     std::uint32_t positionWidth{};
+    std::uint16_t showWindow{ 0xFFFF };
     std::uint32_t sizeColumns{};
     std::uint32_t sizeRows{};
     bool summary{ true };
@@ -3229,6 +3230,14 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
             {
                 UnknownArgument(arg);
             }
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--max", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_MAXIMIZE;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--min", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_MINIMIZE;
         }
         else if (CompareStringOrdinal(arg, -1, L"--new-process-group", -1, FALSE) == CSTR_EQUAL)
         {
@@ -3294,6 +3303,42 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
             {
                 UnknownArgument(arg);
             }
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--show=force-minimize", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_FORCEMINIMIZE;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--show=maximize", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_MAXIMIZE;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--show=minimize", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_MINIMIZE;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--show=normal", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_NORMAL;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--show=restore", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_RESTORE;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--show=show", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_SHOW;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--show=show-minimize-no-activate", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_SHOWMINNOACTIVE;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--show=show-minimize", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_SHOWMINIMIZED;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--show=show-no-activate", -1, FALSE) == CSTR_EQUAL)
+        {
+            showWindow = SW_SHOWNOACTIVATE;
         }
         else if (wil::string_starts_with(arg, L"--size="))
         {
@@ -3389,7 +3434,7 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
         commandLine = commandLineBuffer.get();
     }
 
-    DWORD creationFlags{};
+    DWORD creationFlags{ priority };
     WI_SetFlagIf(creationFlags, CREATE_NEW_CONSOLE, consoleNew);
     WI_SetFlagIf(creationFlags, CREATE_NO_WINDOW, consoleNone);
     WI_SetFlagIf(creationFlags, CREATE_NEW_PROCESS_GROUP, newProcessGroup);
@@ -3419,6 +3464,11 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
         startupInfo.dwFillAttribute = static_cast<DWORD>(color & 0x00FF);
         WI_SetFlag(startupInfo.dwFlags, STARTF_USEFILLATTRIBUTE);
     }
+    if (showWindow != 0xFFFF)
+    {
+        startupInfo.wShowWindow = showWindow;
+        WI_SetFlag(startupInfo.dwFlags, STARTF_USESHOWWINDOW);
+    }
     WI_SetFlagIf(startupInfo.dwFlags, STARTF_PREVENTPINNING, !pinning);
     WI_SetFlagIf(startupInfo.dwFlags, STARTF_UNTRUSTEDSOURCE, untrusted);
     wil::unique_process_information processInformation;
@@ -3444,8 +3494,7 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
 #if TODO_app_run_CREATEPROCESS
     --environemnt=<FILE> lpEnvironment
     creationFlags = CREATE_BREAKAWAY_FROM_JOB CREATE_DEFAULT_ERROR_MODE CREATE_PRESERVE_CODE_AUTHZ_LEVEL CREATE_SECURE_PROCESS CREATE_UNICODE_ENVIRONMENT DETACHED_PROCESS
-    startupInfo = --show=hide|normal|show-minimize|maximize|show-no-activate|show|minimize|show-min-no-activate|show-no-activate|restore|force-minimize
-                  --minimize .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_SHOWMINIMIZED
+    startupInfo = --minimize .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_SHOWMINIMIZED
                   --maximize .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_MAXIMIZE
                   --noactivate .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_SHOWNOACTIVATE
                   .dwFlags=STARTF_USESHOWWINDOW{.nCmdShow=SW_NORMAL  SW_SHOWMINNOACTIVE SW_SHOWNA}

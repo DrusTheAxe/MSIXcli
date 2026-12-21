@@ -4,10 +4,14 @@
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
+#include <processthreadsapi.h>
 
 int wmain()
 {
     PCWSTR commandLine{ GetCommandLineW() };
+    DWORD processId{ GetCurrentProcessId() };
+    DWORD processPriority{ GetPriorityClass(GetCurrentProcess()) };
+    DWORD processorNumber{ GetCurrentProcessorNumber() };
     STARTUPINFOW startupInfo{};
     GetStartupInfoW(&startupInfo);
     wprintf(L"CommandLine      : %ls\n"
@@ -23,7 +27,11 @@ int wmain()
             L"  dwYCountChars  : %u\n"
             L"  dwFillAttribute: %u\n"
             L"  dwFlags        : %u\n"
-            L"  wShowWindow    : %hu\n",
+            L"  wShowWindow    : %hu\n"
+            L"Process\n"
+            L"  Id             : %u\n"
+            L"  Priority       : 0x%X\n"
+            L"  ProcessorNumber: %u\n",
             commandLine,
             startupInfo.cb,
             startupInfo.lpDesktop ? startupInfo.lpDesktop : L"<null>",
@@ -32,7 +40,8 @@ int wmain()
             startupInfo.dwXCountChars, startupInfo.dwYCountChars,
             startupInfo.dwFillAttribute,
             startupInfo.dwFlags,
-            startupInfo.wShowWindow);
+            startupInfo.wShowWindow,
+            processId, processPriority, processorNumber);
 
     if (wcsstr(commandLine, L"test.wait") != nullptr)
     {

@@ -137,6 +137,8 @@ constexpr PCWSTR help_Command_App_Run{
     L"  --current-directory=<PATH>      Initial current directory of the new process\n"
     L"  --desktop=<DESKTOP>             Window station and desktop where the process should be started\n"
     L"  --idle=<TIMEOUT>                Wait until process finishes processing input and awaiting user input\n"
+    L"  --max                           Start window maximized (aka --show=maximized)\n"
+    L"  --min                           Start window minimized (aka --show=minimized)\n"
     L"  --new-process-group             New process is root process of a new process group\n"
     L"  --package=<PACKAGEFAMILYNAME>   Restrict AppExecutionAlias to a package family (implies --absolute-path)\n"
     L"  --priority=<PRIORITY>           Run the process at specified priority\n"
@@ -144,6 +146,7 @@ constexpr PCWSTR help_Command_App_Run{
     L"  --no-pinning                    Windows created by the new process cannot be pinned on the taskbar\n"
     L"  --position=<RECT>               Start new process' window at screen position\n"
     L"  --size=<ROWS>,<COLUMNS>         New process' screen buffer size\n"
+    L"  --show-window=<SHOW>            New process' initial window display behavior\n"
     L"  --title=<TITLE>                 Title if a new console window is created\n"
     L"  --untrusted                     The command line is untrusted (should disable potentially dangerous features)\n"
     L"  --wait[=<TIMEOUT>]              Wait for the process to end\n"
@@ -157,6 +160,7 @@ constexpr PCWSTR help_Command_App_Run{
     L"  <COLOR> = BF: B=background color (hex 0-F), F=foreground color (hex 0-F)\n"
     L"  <PRIORITY> = idle|below-normal|normal|above-normal|high|realtime\n"
     L"  <RECT> = left,top,width,height (screen top,left = 0,0)\n"
+    L"  <SHOW> = force-minimize|maximize|minimize|normal|restore|show|show-minimize-no-activate|show-minimize|show-no-activate\n"
     L"  <TIMEOUT> = milliseconds\n"
 };
 
