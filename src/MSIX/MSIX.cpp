@@ -3169,6 +3169,7 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
     bool consoleNone{};
     PCWSTR currentDirectory{};
     PCWSTR desktop{};
+    std::uint32_t forceFeedback{};
     bool logo{ true };
     bool newProcessGroup{};
     PCWSTR packageFamilyName{};
@@ -3213,6 +3214,14 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
         else if (CompareStringOrdinal(arg, -1, L"--console=none", -1, FALSE) == CSTR_EQUAL)
         {
             consoleNone = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--force-feedback=off", -1, FALSE) == CSTR_EQUAL)
+        {
+            forceFeedback = STARTF_FORCEOFFFEEDBACK;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--force-feedback=on", -1, FALSE) == CSTR_EQUAL)
+        {
+            forceFeedback = STARTF_FORCEONFEEDBACK;
         }
         else if (wil::string_starts_with(arg, L"--current-directory="))
         {
@@ -3434,7 +3443,7 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
         commandLine = commandLineBuffer.get();
     }
 
-    DWORD creationFlags{ priority };
+    DWORD creationFlags{ priority | forceFeedback };
     WI_SetFlagIf(creationFlags, CREATE_NEW_CONSOLE, consoleNew);
     WI_SetFlagIf(creationFlags, CREATE_NO_WINDOW, consoleNone);
     WI_SetFlagIf(creationFlags, CREATE_NEW_PROCESS_GROUP, newProcessGroup);
@@ -3494,12 +3503,7 @@ HRESULT Command_App_Run(int argc, wchar_t* argv[])
 #if TODO_app_run_CREATEPROCESS
     --environemnt=<FILE> lpEnvironment
     creationFlags = CREATE_BREAKAWAY_FROM_JOB CREATE_DEFAULT_ERROR_MODE CREATE_PRESERVE_CODE_AUTHZ_LEVEL CREATE_SECURE_PROCESS CREATE_UNICODE_ENVIRONMENT DETACHED_PROCESS
-    startupInfo = --minimize .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_SHOWMINIMIZED
-                  --maximize .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_MAXIMIZE
-                  --noactivate .dwFlags=STARTF_USESHOWWINDOW .nCmdShow=SW_SHOWNOACTIVATE
-                  .dwFlags=STARTF_USESHOWWINDOW{.nCmdShow=SW_NORMAL  SW_SHOWMINNOACTIVE SW_SHOWNA}
-                  --feedback=on|off .dwFlags=STARTF_FORCEONFEEDBACK STARTF_FORCEOFFFEEDBACK
-                  .dwFlags=STARTF_USESTDHANDLES{.hStdInput .hStdOutput .hStdError}
+    startupInfo = .dwFlags=STARTF_USESTDHANDLES{.hStdInput .hStdOutput .hStdError}
                   .dwFlags=STARTF_TITLEISAPPID
     --parent-affinity .dwFlags=INHERIT_PARENT_AFFINITY
     --affinity=hex => CreateProcess(...dwFlags=CREATE_SUSPENDED...); SetProcessAffinityMask(pi.hProcess,hex); ResumeThread(pi.hThread)

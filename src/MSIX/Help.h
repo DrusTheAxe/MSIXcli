@@ -136,6 +136,7 @@ constexpr PCWSTR help_Command_App_Run{
     L"  --console=<new|none>            New process's console (if a console application)\n"
     L"  --current-directory=<PATH>      Initial current directory of the new process\n"
     L"  --desktop=<DESKTOP>             Window station and desktop where the process should be started\n"
+    L"  --force-feedback=<on|off>       Feedback cursor is forced on|off while the proces is starting\n"
     L"  --idle=<TIMEOUT>                Wait until process finishes processing input and awaiting user input\n"
     L"  --max                           Start window maximized (aka --show=maximized)\n"
     L"  --min                           Start window minimized (aka --show=minimized)\n"
