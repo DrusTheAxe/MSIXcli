@@ -1189,6 +1189,11 @@ void PrintValue(PCWSTR key, HRESULT hr, const boolean& value)
     }
 }
 
+void PrintValue(int indentLength, int keyLength, PCWSTR key, HRESULT hr, const boolean& value)
+{
+    PrintValue(indentLength, keyLength, key, hr, value ? L"Yes" : L"No");
+}
+
 void PrintPackages(
     PCWSTR key,
     HRESULT hr,
@@ -1308,7 +1313,10 @@ void PrintPackageUsers(
         wil::unique_any_psid sid;
         wil::unique_cotaskmem_ptr<WCHAR[]> name;
         wil::unique_cotaskmem_ptr<WCHAR[]> domainName;
-        hr = LOG_IF_WIN32_BOOL_FALSE(::ConvertStringSidToSidW(userSecurityIdAsString, wil::out_param(sid)));
+        if (!LOG_IF_WIN32_BOOL_FALSE(::ConvertStringSidToSidW(userSecurityIdAsString, wil::out_param(sid))))
+        {
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        }
         if (SUCCEEDED(hr))
         {
             DWORD nameCharCount{};
@@ -1422,6 +1430,7 @@ void PrintPackage(
     ABI::Windows::ApplicationModel::IPackageId* packageId,
     const bool localTimeZone,
     PCWSTR user = nullptr,
+    PCWSTR currentUser = nullptr,
     ABI::Windows::Management::Deployment::IPackageManager* packageManager = nullptr,
     ABI::Windows::Management::Deployment::IPackageManager9* packageManager9 = nullptr,
     ABI::Windows::Management::Deployment::IPackageManager12* packageManager12 = nullptr,
@@ -1570,22 +1579,25 @@ void PrintPackage(
         }
     }
     PrintValue(L"    IsPinned", S_OK, L"? ==> https://github.com/microsoft/WindowsAppSDK/pull/6379");
-    if (user)
+    if (currentUser)
     {
-        PrintValue(L"    User", hr, user);
+        PrintValue(4, -26, L"CurrentUser", currentUser);
+    }
+    else if (user)
+    {
+        PrintValue(4, -26, L"User", hr, user);
     }
     if (!packageFullName)
     {
-        PrintKeyValueError(L"    RemovalPending", hrPackageFullName);
+        PrintKeyValueError(4, -26, L"RemovalPending", hrPackageFullName);
     }
     else if (!packageManager12)
     {
-        PrintValue(L"    RemovalPending", S_OK, L"N/A (requires Windows 11 24H2 (build 26100) or newer)");
+        PrintValue(4, -26, L"RemovalPending", S_OK, L"N/A (requires Windows 11 24H2 (build 26100) or newer)");
     }
     else
     {
-        //TODO user=null == current user == S-1-...
-        if (user)
+        if (user && !currentUser)
         {
             HSTRING_HEADER userHeader{};
             HSTRING userHString{};
@@ -1608,12 +1620,12 @@ void PrintPackage(
                         }
                     }
                 }
-                PrintValue(L"    RemovalPending", hr, value.get());
+                PrintValue(4, -26, L"RemovalPending", hr, value.get());
             }
         }
         else
         {
-            PrintValue(L"    RemovalPending", LOG_IF_FAILED(packageManager12->IsPackageRemovalPending(packageFullNameHString.get(), &boolean)), boolean);
+            PrintValue(4, -26, L"RemovalPending", LOG_IF_FAILED(packageManager12->IsPackageRemovalPending(packageFullNameHString.get(), &boolean)), boolean);
         }
     }
 
@@ -1625,7 +1637,7 @@ void PrintPackage(
         hr = packageManager->FindUsers(packageFullNameHString.get(), packageUserInformations.put());
         if (FAILED(hr))
         {
-            PrintKeyValueError(L"    ", hr);
+            PrintError(4, hr);
         }
         else
         {
@@ -1638,10 +1650,10 @@ void PrintPackage(
         wprintf(L"Dependencies\n");
         if (!packageFullName)
         {
-            PrintKeyValueError(L"    HostRuntimeDependency", hrPackageFullName);
-            PrintKeyValueError(L"    Optional", hrPackageFullName);
-            PrintKeyValueError(L"    PackageDependency", hrPackageFullName);
-            PrintKeyValueError(L"    Resource", hrPackageFullName);
+            PrintKeyValueError(4, -26, L"HostRuntimeDependency", hrPackageFullName);
+            PrintKeyValueError(4, -26, L"Optional", hrPackageFullName);
+            PrintKeyValueError(4, -26, L"PackageDependency", hrPackageFullName);
+            PrintKeyValueError(4, -26, L"Resource", hrPackageFullName);
         }
         else
         {
@@ -1769,6 +1781,24 @@ void PrintPackage(
             wprintf(L"    UUP                        : ? ==> TODO\n");
         }
     }
+}
+
+HRESULT IsValidSid(PCWSTR user)
+{
+    wil::unique_any_psid sid;
+    RETURN_IF_WIN32_BOOL_FALSE(::ConvertStringSidToSidW(user, wil::out_param(sid)));
+    return S_OK;
+}
+
+HRESULT ToUser(PCWSTR user, wil::unique_hlocal_ptr<WCHAR[]>& currentUser)
+{
+    if (wil::string_is_null_or_empty(user) || ((user[0] == L'*') && (user[1] == L'\0')))
+    {
+        wil::unique_tokeninfo_ptr<TOKEN_USER> currentUserSid;
+        RETURN_IF_FAILED(wil::get_token_information_nothrow(currentUserSid, GetCurrentProcessToken()));
+        RETURN_IF_WIN32_BOOL_FALSE(::ConvertSidToStringSidW(currentUserSid->User.Sid, wil::out_param(currentUser)));
+    }
+    return S_OK;
 }
 
 HRESULT ToPackageVolume(
@@ -4401,10 +4431,10 @@ with the file from archive:
   Modified: 2022-04-29 00:48:14
 ? (Y)es / (N)o / (A)lways / (S)kip all / A(u)to rename all / (Q)uit?
 
--aoa — overwrite all existing files without prompting.
--aos — skip existing files.
--aou — auto-rename the extracted file (e.g., name.txt ? name_1.txt).
--aot — auto-rename the existing file instead
+-aoa â€” overwrite all existing files without prompting.
+-aos â€” skip existing files.
+-aou â€” auto-rename the extracted file (e.g., name.txt ? name_1.txt).
+-aot â€” auto-rename the existing file instead
 */
 }
 
@@ -6303,6 +6333,13 @@ HRESULT Command_Package_List(int argc, wchar_t* argv[])
         else if (wil::string_starts_with(arg, L"--user="))
         {
             user = arg + (ARRAYSIZE(L"--user=") - 1);
+            if ((user[0] != L'*') && (user[1] != L'\0'))
+            {
+                if (!IsValidSid(user))
+                {
+                    UnknownArgument(arg);
+                }
+            }
         }
         else if (CompareStringOrdinal(arg, -1, L"--no-summary", -1, FALSE) == CSTR_EQUAL)
         {
@@ -6340,7 +6377,16 @@ HRESULT Command_Package_List(int argc, wchar_t* argv[])
         UnknownArgument(argv[argn]);
     }
 
-    if ((dependencies != DependencyType::None) && user)
+    wil::unique_tokeninfo_ptr<TOKEN_USER> currentUserSid;
+    RETURN_IF_FAILED(wil::get_token_information_nothrow(currentUserSid, GetCurrentProcessToken()));
+    wil::unique_hlocal_ptr<WCHAR[]> currentUser;
+    RETURN_IF_WIN32_BOOL_FALSE(::ConvertSidToStringSidW(currentUserSid->User.Sid, wil::out_param(currentUser)));
+    if (CompareStringOrdinal(user, -1, currentUser.get(), -1, TRUE) == CSTR_EQUAL)
+    {
+        currentUser.reset();
+    }
+
+    if ((dependencies != DependencyType::None) && user && !currentUser)
     {
         if (dependenciesParameter)
         {
@@ -6654,7 +6700,7 @@ HRESULT Command_Package_List(int argc, wchar_t* argv[])
             {
                 hr = S_OK;
             }
-            PrintPackage(packageX, packageId.get(), timeZoneIsLocal, user, packageManager.get(), packageManager9.get(), packageManager12.get(),
+            PrintPackage(packageX, packageId.get(), timeZoneIsLocal, user, currentUser.get(), packageManager.get(), packageManager9.get(), packageManager12.get(),
                          dependencies, references,
                          findRelatedPackagesOptions_Dependencies_Frameworks.get(), findRelatedPackagesOptions_Dependencies_HostRuntimes.get(),
                          findRelatedPackagesOptions_Dependencies_Optionals.get(), findRelatedPackagesOptions_Dependencies_Resources.get(),
