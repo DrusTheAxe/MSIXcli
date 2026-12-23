@@ -351,8 +351,8 @@ constexpr PCWSTR help_Command_Extension_Package_List{
     L"  <ARCHITECTURE> = a (arm64), 6 (x64), 8 (x86), n (neutral), u (unknown)\n"
     L"  <FORMAT> = full|name|table\n"
     L"  <NAME> = extension name\n"
-    L"  <PROPERTY> = appusermodelid|id|packagename|packagefamilyname|packagefullname\n"
-    L"  <TYPE> = any combination of b (bundle), f (framework), m (main), o (optional), r (resource)\n"
+    L"  <PROPERTY> = id|packagename|packagefamilyname|packagefullname\n"
+    L"  <TYPE> = any combination of f (framework), m (main), o (optional), r (resource)\n"
     L"  <VERSION> = 0xmmmmnnnnbbbbrrrr or major.minor.build.revision (aka DotQuadNumber, optional ending wildcard (*) e.g. 1.2.* = 1.2.65535.65535)\n"
 };
 

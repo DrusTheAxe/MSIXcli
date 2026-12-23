@@ -4446,9 +4446,28 @@ HRESULT Command_Extension_App_List(int argc, wchar_t* argv[])
             (format == ExtensionDisplayFormat::Full) ||
             (format == ExtensionDisplayFormat::Table))
         {
+            wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::AppExtensions::IAppExtension2> extension2;
+#if TODO_EXTENSION_APP_LIST_IAPPEXTENSION2
+            HRESULT hr{ LOG_IF_FAILED(extension.query_to(extension2.put())) };
+            if (SUCCEEDED(hr))
+            {
+                RETURN_IF_FAILED(extension2->get_AppUserModelId(wil::out_param(applicationUserModelIdAsHString)));
+            }
+            else if (hr == E_NOTIMPL)
+            {
+                wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IAppInfo> appInfo;
+                RETURN_IF_FAILED(extension->get_AppInfo(appInfo.put()));
+                RETURN_IF_FAILED(appInfo->get_AppUserModelId(wil::out_param(applicationUserModelIdAsHString)));
+            }
+            else
+            {
+                RETURN_HR(hr);
+            }
+#lse
             wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IAppInfo> appInfo;
             RETURN_IF_FAILED(extension->get_AppInfo(appInfo.put()));
             RETURN_IF_FAILED(appInfo->get_AppUserModelId(wil::out_param(applicationUserModelIdAsHString)));
+#endif
             applicationUserModelId = WindowsGetStringRawBuffer(applicationUserModelIdAsHString.get(), nullptr);
             if (!wil::string_is_null_or_empty(exclude_applicationUserModelId) || !wil::string_is_null_or_empty(glob_applicationUserModelId))
             {
@@ -4637,6 +4656,8 @@ HRESULT Command_Extension_App_List(int argc, wchar_t* argv[])
             }
             PrintValue(4, -26, L"PublicPath", hr, string);
 
+            //TODO GetExtensionPropertiesAsync / GetExtensionProperties
+
             wprintf(L"\n");
         }
         else if (format == ExtensionDisplayFormat::Id)
@@ -4680,9 +4701,377 @@ HRESULT Command_Extension_App(int argc, wchar_t* argv[])
 
 HRESULT Command_Extension_Package_List(int argc, wchar_t* argv[])
 {
-    //TODO
-    (void)argc;
-    (void)argv;
+    constexpr auto help_string{ help_Command_Extension_Package_List };
+
+    enum class ExtensionDisplayFormat { Full = 0, Id = 1, Table = 2 };
+
+    Architecture architectures{ Architecture::None };
+    PCWSTR exclude_id{};
+    PCWSTR exclude_packageFamilyName{};
+    PCWSTR exclude_packageFullName{};
+    PCWSTR exclude_packageName{};
+    ExtensionDisplayFormat format{};
+    PCWSTR glob_id{};
+    PCWSTR glob_packageFamilyName{};
+    PCWSTR glob_packageFullName{};
+    PCWSTR glob_packageName{};
+    bool logo{ true };
+    UINT64 max_version{ UINT64_MAX };
+    UINT64 min_version{};
+    ABI::Windows::Management::Deployment::PackageTypes packageTypes{};
+    bool summary{ true };
+
+    int argn{ 4 };
+    for (; argn < argc; ++argn)
+    {
+        PCWSTR arg{ argv[argn] };
+        HelpIf(arg, help_string);
+        if (wil::string_starts_with(arg, L"--architecture="))
+        {
+            if (FAILED_LOG(ToArchitectures(arg + (ARRAYSIZE(L"--architecture=") - 1), architectures)))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--exclude="))
+        {
+            exclude_id = arg + (ARRAYSIZE(L"--exclude=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:id="))
+        {
+            exclude_id = arg + (ARRAYSIZE(L"--exclude:id=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagename="))
+        {
+            exclude_packageName = arg + (ARRAYSIZE(L"--exclude:packagename=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagefamilyname="))
+        {
+            exclude_packageFamilyName = arg + (ARRAYSIZE(L"--exclude:packagefamilyname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--exclude:packagefullname="))
+        {
+            exclude_packageFullName = arg + (ARRAYSIZE(L"--exclude:packagefullname=") - 1);
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--format=full", -1, FALSE) == CSTR_EQUAL)
+        {
+            format = ExtensionDisplayFormat::Full;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--format=id", -1, FALSE) == CSTR_EQUAL)
+        {
+            format = ExtensionDisplayFormat::Id;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--format=table", -1, FALSE) == CSTR_EQUAL)
+        {
+            format = ExtensionDisplayFormat::Table;
+        }
+        else if (wil::string_starts_with(arg, L"--glob="))
+        {
+            glob_id = arg + (ARRAYSIZE(L"--glob=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:id="))
+        {
+            glob_id = arg + (ARRAYSIZE(L"--glob:id=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:packagename="))
+        {
+            glob_packageName = arg + (ARRAYSIZE(L"--glob:packagename=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:packagefamilyname="))
+        {
+            glob_packageFamilyName = arg + (ARRAYSIZE(L"--glob:packagefamilyname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--glob:packagefullname="))
+        {
+            glob_packageFullName = arg + (ARRAYSIZE(L"--glob:packagefullname=") - 1);
+        }
+        else if (wil::string_starts_with(arg, L"--max-version="))
+        {
+            if (FAILED(ToMaxVersion(arg + (ARRAYSIZE(L"--max-version=") - 1), max_version)))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--min-version="))
+        {
+            if (FAILED(ToVersion(arg + (ARRAYSIZE(L"--min-version=") - 1), min_version)))
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (wil::string_starts_with(arg, L"--package-type="))
+        {
+            packageTypes = ToPackageTypes(arg + (ARRAYSIZE(L"--package-type=") - 1), L"*mfro");
+            if (packageTypes == ABI::Windows::Management::Deployment::PackageTypes_All)
+            {
+                packageTypes = ABI::Windows::Management::Deployment::PackageTypes_Main |
+                               ABI::Windows::Management::Deployment::PackageTypes_Framework |
+                               ABI::Windows::Management::Deployment::PackageTypes_Resource |
+                               ABI::Windows::Management::Deployment::PackageTypes_Optional;
+            }
+            else if (packageTypes == PackageTypes_Error)
+            {
+                UnknownArgument(arg);
+            }
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--no-summary", -1, FALSE) == CSTR_EQUAL)
+        {
+            summary = false;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--", -1, FALSE) == CSTR_EQUAL)
+        {
+            ++argn;
+            break;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--benchmark", -1, FALSE) == CSTR_EQUAL)
+        {
+            g_benchmark = true;
+        }
+        else if ((CompareStringOrdinal(arg, -1, L"-nologo", -1, FALSE) == CSTR_EQUAL) ||
+                 (CompareStringOrdinal(arg, -1, L"--no-logo", -1, FALSE) == CSTR_EQUAL))
+        {
+            logo = false;
+        }
+        else if (arg[0] != L'-')
+        {
+            break;
+        }
+        else
+        {
+            UnknownArgument(argv[argn]);
+        }
+    }
+    if (argn >= argc)
+    {
+        Help(help_string);
+    }
+    PCWSTR name{ argv[argn++] };
+    if (argn < argc)
+    {
+        glob_id = argv[argn++];
+    }
+    if (argn < argc)
+    {
+        UnknownArgument(argv[argn]);
+    }
+
+    if (logo)
+    {
+        ShowLogo();
+    }
+
+    std::uint32_t countDisplayed{};
+
+    if (format == ExtensionDisplayFormat::Table)
+    {
+        wprintf(L"Id                                                                       PackageFullName\n"
+                L"------------------------------------------------------------------------ ---------------\n");
+    }
+
+    wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::PackageExtensions::IPackageExtensionCatalogStatics> packageExtensionCatalogStatics;
+    RETURN_IF_FAILED(GetActivationFactory(packageExtensionCatalogStatics, RuntimeClass_Windows_ApplicationModel_PackageExtensions_PackageExtensionCatalog));
+
+    HSTRING_HEADER nameHeader{};
+    HSTRING nameHString{};
+    RETURN_IF_FAILED(wil::to_hstring_reference(name, nameHeader, nameHString));
+
+    wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::PackageExtensions::IPackageExtensionCatalog> packageExtensionCatalog;
+    RETURN_IF_FAILED(packageExtensionCatalogStatics->Open(nameHString, packageExtensionCatalog.put()));
+
+    wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IVectorView<ABI::Windows::ApplicationModel::PackageExtensions::PackageExtension*>> extensions;
+    RETURN_IF_FAILED(packageExtensionCatalog->FindAll(extensions.put()));
+    std::uint32_t extensionsCount{};
+    RETURN_IF_FAILED(extensions->get_Size(&extensionsCount));
+
+    for (std::uint32_t extensionIndex = 0; extensionIndex < extensionsCount; ++extensionIndex)
+    {
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::PackageExtensions::IPackageExtension> extension;
+        RETURN_IF_FAILED(extensions->GetAt(extensionIndex, extension.put()));
+
+        wil::unique_hstring idAsHString;
+        RETURN_IF_FAILED(extension->get_Id(wil::out_param(idAsHString)));
+        PCWSTR id{ WindowsGetStringRawBuffer(idAsHString.get(), nullptr) };
+        if (!wil::string_is_null_or_empty(exclude_id) || !wil::string_is_null_or_empty(glob_id))
+        {
+            if (!wil::string_is_null_or_empty(exclude_id))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(id, exclude_id, match));
+                if (match)
+                {
+                    continue;
+                }
+            }
+            if (!wil::string_is_null_or_empty(glob_id))
+            {
+                bool match{};
+                RETURN_IF_FAILED(wil::glob(id, glob_id, match));
+                if (!match)
+                {
+                    continue;
+                }
+            }
+        }
+
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackage> package;
+        RETURN_IF_FAILED(extension->get_Package(package.put()));
+        wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageId> packageId;
+        RETURN_IF_FAILED(package->get_Id(packageId.put()));
+
+        wil::unique_hstring packageFamilyNameAsHString;
+        PCWSTR packageFamilyName{};
+        if (!wil::string_is_null_or_empty(exclude_packageFamilyName) ||
+            !wil::string_is_null_or_empty(glob_packageFamilyName) ||
+            (format == ExtensionDisplayFormat::Full))
+        {
+            RETURN_IF_FAILED(packageId->get_FamilyName(wil::out_param(packageFamilyNameAsHString)));
+            packageFamilyName = WindowsGetStringRawBuffer(packageFamilyNameAsHString.get(), nullptr);
+            if (!wil::string_is_null_or_empty(exclude_packageFamilyName) || !wil::string_is_null_or_empty(glob_packageFamilyName))
+            {
+                if (!wil::string_is_null_or_empty(exclude_packageFamilyName))
+                {
+                    bool match{};
+                    RETURN_IF_FAILED(wil::glob(packageFamilyName, exclude_packageFamilyName, match));
+                    if (match)
+                    {
+                        continue;
+                    }
+                }
+                if (!wil::string_is_null_or_empty(glob_packageFamilyName))
+                {
+                    bool match{};
+                    RETURN_IF_FAILED(wil::glob(packageFamilyName, glob_packageFamilyName, match));
+                    if (!match)
+                    {
+                        continue;
+                    }
+                }
+            }
+        }
+
+        wil::unique_hstring packageFullNameAsHString;
+        PCWSTR packageFullName{};
+        if (!wil::string_is_null_or_empty(exclude_packageFullName) ||
+            !wil::string_is_null_or_empty(glob_packageFullName) ||
+            (format == ExtensionDisplayFormat::Full) ||
+            (format == ExtensionDisplayFormat::Table))
+        {
+            RETURN_IF_FAILED(packageId->get_FullName(wil::out_param(packageFullNameAsHString)));
+            packageFullName = WindowsGetStringRawBuffer(packageFullNameAsHString.get(), nullptr);
+            if (!wil::string_is_null_or_empty(exclude_packageFullName) || !wil::string_is_null_or_empty(glob_packageFullName))
+            {
+                if (!wil::string_is_null_or_empty(exclude_packageFullName))
+                {
+                    bool match{};
+                    RETURN_IF_FAILED(wil::glob(packageFullName, exclude_packageFullName, match));
+                    if (match)
+                    {
+                        continue;
+                    }
+                }
+                if (!wil::string_is_null_or_empty(glob_packageFullName))
+                {
+                    bool match{};
+                    RETURN_IF_FAILED(wil::glob(packageFullName, glob_packageFullName, match));
+                    if (!match)
+                    {
+                        continue;
+                    }
+                }
+            }
+        }
+
+        if (!wil::string_is_null_or_empty(exclude_packageName) || !wil::string_is_null_or_empty(glob_packageName))
+        {
+            wil::unique_hstring packageNameAsHString;
+            RETURN_IF_FAILED(packageId->get_Name(wil::out_param(packageNameAsHString)));
+            PCWSTR packageName{ WindowsGetStringRawBuffer(packageNameAsHString.get(), nullptr) };
+            if (!wil::string_is_null_or_empty(exclude_packageName) || !wil::string_is_null_or_empty(glob_packageName))
+            {
+                if (!wil::string_is_null_or_empty(exclude_packageName))
+                {
+                    bool match{};
+                    RETURN_IF_FAILED(wil::glob(packageName, exclude_packageName, match));
+                    if (match)
+                    {
+                        continue;
+                    }
+                }
+                if (!wil::string_is_null_or_empty(glob_packageName))
+                {
+                    bool match{};
+                    RETURN_IF_FAILED(wil::glob(packageName, glob_packageName, match));
+                    if (!match)
+                    {
+                        continue;
+                    }
+                }
+            }
+        }
+
+        if ((max_version != UINT64_MAX) || (min_version != 0))
+        {
+            ABI::Windows::ApplicationModel::PackageVersion packageVersion{};
+            RETURN_IF_FAILED(packageId->get_Version(&packageVersion));
+            const auto version{ ToVersion(packageVersion) };
+            if ((version < min_version) || (version > max_version))
+            {
+                continue;
+            }
+        }
+
+        if (architectures != Architecture::None)
+        {
+            ABI::Windows::System::ProcessorArchitecture processorArchitecture{};
+            RETURN_IF_FAILED(packageId->get_Architecture(&processorArchitecture));
+            const Architecture architecture{ ToArchitecture(processorArchitecture) };
+            if (WI_AreAllFlagsClear(architectures, architecture))
+            {
+                continue;
+            }
+        }
+
+        ++countDisplayed;
+
+        if (format == ExtensionDisplayFormat::Full)
+        {
+            PrintIndex(0, countDisplayed);
+            wprintf(L"Identity\n");
+            PrintValue(4, -26, L"Id", id);
+            PrintValue(4, -26, L"Name", name);
+            PrintValue(4, -26, L"PackageFamilyName", packageFamilyName);
+            PrintValue(4, -26, L"PackageFullName", packageFullName);
+
+            wprintf(L"DisplayInfo\n");
+            wil::unique_hstring string;
+            HRESULT hr{ extension->get_DisplayName(wil::out_param(string)) };
+            PrintValue(4, -26, L"DisplayName", hr, string);
+            hr = extension->get_Description(wil::out_param(string));
+            PrintValue(4, -26, L"Description", hr, string);
+
+            wprintf(L"Location\n");
+            hr = LOG_IF_FAILED(extension->GetPublicPath(wil::out_param(string)));
+            PrintValue(4, -26, L"PublicPath", hr, string);
+
+            //TODO GetExtensionProperties
+
+            wprintf(L"\n");
+        }
+        else if (format == ExtensionDisplayFormat::Id)
+        {
+            wprintf(L"%ls\n", id);
+        }
+        else if (format == ExtensionDisplayFormat::Table)
+        {
+            wprintf(L"%-72ls %ls\n", id, packageFullName);
+        }
+    }
+
+    if (summary)
+    {
+        wprintf(L"%u extension%ls\n", countDisplayed, countDisplayed == 1 ? L"" : L"s");
+    }
+
     return S_OK;
 }
 
