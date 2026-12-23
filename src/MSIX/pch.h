@@ -48,6 +48,7 @@
 #include <MSIXDeployment.h>
 #include <MSIXPackaging.h>
 #include <MSIXSigning.h>
+#include <PropertySetToString.h>
 #include <ReadLine.h>
 #include <wil_array.h>
 #include <wil_extension.h>
