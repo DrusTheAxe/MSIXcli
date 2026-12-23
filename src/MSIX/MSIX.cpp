@@ -1229,28 +1229,30 @@ void PrintValue(int indentLength, int keyLength, PCWSTR key, HRESULT hr, const b
 }
 
 void PrintPackages(
+    int indentLength,
+    int keyLength,
     PCWSTR key,
     HRESULT hr,
     ABI::Windows::Foundation::Collections::IVector<ABI::Windows::ApplicationModel::Package*>* packages)
 {
     if (FAILED(hr))
     {
-        PrintKeyValueError(key, hr);
+        PrintKeyValueError(indentLength, keyLength, key, hr);
         return;
     }
 
     std::uint32_t packagesCount{};
     if (FAILED_LOG(hr = packages->get_Size(&packagesCount)))
     {
-        PrintKeyValueError(key, hr);
+        PrintKeyValueError(indentLength, keyLength, key, hr);
         return;
     }
-    wprintf(L"%-30ls : %u package%ls\n", key, packagesCount, packagesCount == 1 ? L"" : L"s");
+    wprintf(L"%*ls%*ls : %u package%ls\n", indentLength, L"", keyLength, key, packagesCount, packagesCount == 1 ? L"" : L"s");
 
     auto allocation{ wil::make_unique_cotaskmem_nothrow<HSTRING[]>(packagesCount) };
     if (!allocation)
     {
-        PrintKeyValueError(key, E_OUTOFMEMORY);
+        PrintKeyValueError(indentLength, keyLength, key, E_OUTOFMEMORY);
         return;
     }
     wil::unique_cotaskmem_array_ptr<wil::unique_hstring> packageFullNames{ allocation.release(), packagesCount };
@@ -1260,19 +1262,19 @@ void PrintPackages(
         wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackage> package;
         if (FAILED_LOG(hr = packages->GetAt(index, package.put())))
         {
-            PrintKeyValueError(key, hr);
+            PrintKeyValueError(indentLength, keyLength, key, hr);
             continue;
         }
         wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageId> packageId;
         if (FAILED_LOG(hr = package->get_Id(packageId.put())))
         {
-            PrintKeyValueError(key, hr);
+            PrintKeyValueError(indentLength, keyLength, key, hr);
             continue;
         }
         wil::unique_hstring packageFullNameAsHString;
         if (FAILED_LOG(hr = packageId->get_FullName(&packageFullNames[index])))
         {
-            PrintKeyValueError(key, hr);
+            PrintKeyValueError(indentLength, keyLength, key, hr);
             continue;
         }
     }
@@ -1283,7 +1285,7 @@ void PrintPackages(
     {
         const auto& packageFullNameAsHString{ packageFullNames[index] };
         PCWSTR packageFullName{ WindowsGetStringRawBuffer(packageFullNameAsHString, nullptr) };
-        wprintf(L"        %ls\n", packageFullName);
+        PrintValue(indentLength * 2, packageFullName);
     }
 }
 
@@ -1307,7 +1309,7 @@ void PrintPackageUsers(
     HRESULT hr{ LOG_IF_FAILED(values->First(&valuesIterator)) };
     if (FAILED(hr))
     {
-        PrintKeyValueError(L"    ", hr);
+        PrintError(4, hr);
         return;
     }
 
@@ -1315,7 +1317,7 @@ void PrintPackageUsers(
     hr = LOG_IF_FAILED(valuesIterator->get_HasCurrent(&hasCurrent));
     if (FAILED(hr))
     {
-        PrintKeyValueError(L"    ", hr);
+        PrintError(4, hr);
         return;
     }
 
@@ -1325,14 +1327,14 @@ void PrintPackageUsers(
         hr = LOG_IF_FAILED(valuesIterator->get_Current(wil::out_param(packageUserInformation)));
         if (FAILED(hr))
         {
-            PrintKeyValueError(L"    ", hr);
+            PrintError(4, hr);
             break;
         }
         ABI::Windows::Management::Deployment::PackageInstallState installState{};
         hr = LOG_IF_FAILED(packageUserInformation->get_InstallState(&installState));
         if (FAILED(hr))
         {
-            PrintKeyValueError(L"    ", hr);
+            PrintError(4, hr);
             break;
         }
         PCWSTR installStateAsString{ ToString(installState) };
@@ -1340,7 +1342,7 @@ void PrintPackageUsers(
         hr = LOG_IF_FAILED(packageUserInformation->get_UserSecurityId(wil::out_param(userSecurityIdAsHString)));
         if (FAILED(hr))
         {
-            PrintKeyValueError(L"    ", hr);
+            PrintError(4, hr);
             break;
         }
         PCWSTR userSecurityIdAsString{ WindowsGetStringRawBuffer(userSecurityIdAsHString.get(), nullptr) };
@@ -1391,13 +1393,15 @@ void PrintPackageUsers(
         hr = LOG_IF_FAILED(valuesIterator->MoveNext(&hasCurrent));
         if (FAILED(hr))
         {
-            PrintKeyValueError(L"    ", hr);
+            PrintError(4, hr);
             break;
         }
     }
 }
 
 void PrintPackageRelated(
+    int indentLength,
+    int keyLength,
     PCWSTR key,
     ABI::Windows::ApplicationModel::IPackage9* package9,
     ABI::Windows::ApplicationModel::IFindRelatedPackagesOptions* findRelatedPackagesOptions)
@@ -1406,11 +1410,13 @@ void PrintPackageRelated(
     {
         wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IVector<ABI::Windows::ApplicationModel::Package*>> packages;
         const HRESULT hr{ LOG_IF_FAILED(package9->FindRelatedPackages(findRelatedPackagesOptions, packages.put())) };
-        PrintPackages(key, hr, packages.get());
+        PrintPackages(indentLength, keyLength, key, hr, packages.get());
     }
 }
 
 void PrintPackagePhysicalPath(
+    int indentLength,
+    int keyLength,
     PCWSTR key,
     HRESULT hr,
     PCWSTR packagePath)
@@ -1426,32 +1432,32 @@ void PrintPackagePhysicalPath(
             nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr) };
         if (!file)
         {
-            PrintKeyValueError(key, LOG_LAST_ERROR());
+            PrintKeyValueError(indentLength, keyLength, key, LOG_LAST_ERROR());
         }
         else
         {
             DWORD length{ GetFinalPathNameByHandleW(file.get(), nullptr, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) };
             if (length == 0)
             {
-                PrintKeyValueError(key, LOG_LAST_ERROR());
+                PrintKeyValueError(indentLength, keyLength, key, LOG_LAST_ERROR());
             }
             else
             {
                 auto physicalPath{ wil::make_unique_cotaskmem_nothrow<WCHAR[]>(length) };
                 if (!physicalPath)
                 {
-                    PrintKeyValueError(key, E_OUTOFMEMORY);
+                    PrintKeyValueError(indentLength, keyLength, key, E_OUTOFMEMORY);
                 }
                 else
                 {
                     length = GetFinalPathNameByHandleW(file.get(), physicalPath.get(), length, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
                     if (length == 0)
                     {
-                        PrintKeyValueError(key, LOG_LAST_ERROR());
+                        PrintKeyValueError(indentLength, keyLength, key, LOG_LAST_ERROR());
                     }
                     else
                     {
-                        PrintValue(key, S_OK, physicalPath.get());
+                        PrintValue(indentLength, keyLength, key, S_OK, physicalPath.get());
                     }
                 }
             }
@@ -1523,46 +1529,46 @@ void PrintPackage(
 
     wprintf(L"Location\n");
     hr = LOG_IF_FAILED(package.package8()->get_EffectivePath(wil::out_param(string)));
-    PrintValue(L"    EffectivePath", hr, string);
+    PrintValue(4, -26, L"EffectivePath", hr, string);
     wil::unique_hstring installedPathHString;
     HRESULT hrInstalledPath{ LOG_IF_FAILED(package.package8()->get_InstalledPath(wil::out_param(installedPathHString))) };
     PCWSTR installedPath{ WindowsGetStringRawBuffer(installedPathHString.get(), nullptr) };
-    PrintValue(L"    InstalledPath", hrInstalledPath, installedPath);
+    PrintValue(4, -26, L"InstalledPath", hrInstalledPath, installedPath);
     wil::unique_hstring mutablePathHString;
     HRESULT hrMutablePath{ LOG_IF_FAILED(package.package8()->get_MutablePath(wil::out_param(mutablePathHString))) };
     PCWSTR mutablePath{ WindowsGetStringRawBuffer(installedPathHString.get(), nullptr) };
-    PrintValue(L"    MutablePath", hrMutablePath, mutablePath);
+    PrintValue(4, -26, L"MutablePath", hrMutablePath, mutablePath);
     wil::unique_hstring machineExternalPathHString;
     HRESULT hrMachineExternalPath{ LOG_IF_FAILED(package.package8()->get_MachineExternalPath(wil::out_param(machineExternalPathHString))) };
     PCWSTR machineExternalPath{ WindowsGetStringRawBuffer(machineExternalPathHString.get(), nullptr) };
-    PrintValue(L"    MachineExternalPath", hrMachineExternalPath, machineExternalPath);
+    PrintValue(4, -26, L"MachineExternalPath", hrMachineExternalPath, machineExternalPath);
     wil::unique_hstring userExternalPathHString;
     HRESULT hrUserExternalPath{ LOG_IF_FAILED(package.package8()->get_UserExternalPath(wil::out_param(userExternalPathHString))) };
     PCWSTR userExternalPath{ WindowsGetStringRawBuffer(userExternalPathHString.get(), nullptr) };
-    PrintValue(L"    UserExternalPath", hrUserExternalPath, userExternalPath);
+    PrintValue(4, -26, L"UserExternalPath", hrUserExternalPath, userExternalPath);
     wil::unique_hstring effectiveExternalPathHString;
     HRESULT hrEffectiveExternalPath{ LOG_IF_FAILED(package.package8()->get_EffectiveExternalPath(wil::out_param(effectiveExternalPathHString))) };
     PCWSTR effectiveExternalPath{ WindowsGetStringRawBuffer(effectiveExternalPathHString.get(), nullptr) };
-    PrintValue(L"    EffectiveExternalPath", hrEffectiveExternalPath, effectiveExternalPath);
+    PrintValue(4, -26, L"EffectiveExternalPath", hrEffectiveExternalPath, effectiveExternalPath);
 
     wprintf(L"Physical Location\n");
-    PrintPackagePhysicalPath(L"    InstalledPath", hrInstalledPath, installedPath);
-    PrintPackagePhysicalPath(L"    MutablePath", hrMutablePath, mutablePath);
-    PrintPackagePhysicalPath(L"    MachineExternalPath", hrMachineExternalPath, machineExternalPath);
-    PrintPackagePhysicalPath(L"    UserExternalPath", hrUserExternalPath, userExternalPath);
+    PrintPackagePhysicalPath(4, -26, L"InstalledPath", hrInstalledPath, installedPath);
+    PrintPackagePhysicalPath(4, -26, L"MutablePath", hrMutablePath, mutablePath);
+    PrintPackagePhysicalPath(4, -26, L"MachineExternalPath", hrMachineExternalPath, machineExternalPath);
+    PrintPackagePhysicalPath(4, -26, L"UserExternalPath", hrUserExternalPath, userExternalPath);
 
     wprintf(L"Security\n");
     wil::unique_any_psid packageSid;
     hr = LOG_IF_FAILED(::DeriveAppContainerSidFromAppContainerName(packageFamilyName, wil::out_param(packageSid)));
     if (FAILED(hr))
     {
-        PrintKeyValueError(L"    PackageSID", hr);
+        PrintKeyValueError(4, -26, L"PackageSID", hr);
     }
     else
     {
         wil::unique_hlocal_string packageSidAsString;
         hr = wil::security::to_string(packageSid.get(), packageSidAsString);
-        PrintValue(L"    PackageSID", hr, packageSidAsString.get());
+        PrintValue(4, -26, L"PackageSID", hr, packageSidAsString.get());
     }
 
     wprintf(L"Signing\n");
@@ -1570,8 +1576,8 @@ void PrintPackage(
     hr = LOG_IF_FAILED(::GetStagedPackageOrigin(packageFullName, &packageOrigin));
     if (FAILED(hr))
     {
-        PrintKeyValueError(L"    IsSigned", hr);
-        PrintKeyValueError(L"    PackageOrigin", hr);
+        PrintKeyValueError(4, -26, L"IsSigned", hr);
+        PrintKeyValueError(4, -26, L"PackageOrigin", hr);
     }
     else
     {
@@ -1586,8 +1592,11 @@ void PrintPackage(
     PrintValue(4, -26, L"PackageSignatureKind", LOG_IF_FAILED(package.package4()->get_SignatureKind(&signatureKind)), signatureKind);
 
     wprintf(L"State\n");
-    wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageStatus> status;
-    PrintValue(4, -26, L"Status", LOG_IF_FAILED(package.package3()->get_Status(status.put())), status);
+    if (currentUser)
+    {
+        PrintValue(4, -26, L"CurrentUser", currentUser);
+    }
+    PrintValue(4, -26, L"IsPinned", static_cast<HRESULT>(S_OK), L"? ==> https://github.com/microsoft/WindowsAppSDK/pull/6379");
     HRESULT hrIsProvisioned{ E_NOTIMPL };
     bool isProvisioned{};
     if (packageManager9)
@@ -1611,15 +1620,6 @@ void PrintPackage(
             }
             PrintValue(4, -26, L"IsProvisioned", static_cast<HRESULT>(S_OK), isProvisioned);
         }
-    }
-    PrintValue(4, -26, L"IsPinned", static_cast<HRESULT>(S_OK), L"? ==> https://github.com/microsoft/WindowsAppSDK/pull/6379");
-    if (currentUser)
-    {
-        PrintValue(4, -26, L"CurrentUser", currentUser);
-    }
-    else if (user)
-    {
-        PrintValue(4, -26, L"User", hr, user);
     }
     if (!packageFullName)
     {
@@ -1662,6 +1662,12 @@ void PrintPackage(
             PrintValue(4, -26, L"RemovalPending", LOG_IF_FAILED(packageManager12->IsPackageRemovalPending(packageFullNameHString.get(), &boolean)), boolean);
         }
     }
+    wil::com_ptr_nothrow<ABI::Windows::ApplicationModel::IPackageStatus> status;
+    PrintValue(4, -26, L"Status", LOG_IF_FAILED(package.package3()->get_Status(status.put())), status);
+    if (user && !currentUser)
+    {
+        PrintValue(4, -26, L"User", hr, user);
+    }
 
     bool isElevated{};
     if (SUCCEEDED_LOG(wil::security::is_elevated(isElevated)) && isElevated)
@@ -1691,10 +1697,10 @@ void PrintPackage(
         }
         else
         {
-            PrintPackageRelated(L"    HostRuntimesDependency", package.package9(), findRelatedPackagesOptions_Dependencies_HostRuntimes);
-            PrintPackageRelated(L"    Optional", package.package9(), findRelatedPackagesOptions_Dependencies_Optionals);
-            PrintPackageRelated(L"    PackageDependency", package.package9(), findRelatedPackagesOptions_Dependencies_Frameworks);
-            PrintPackageRelated(L"    Resource", package.package9(), findRelatedPackagesOptions_Dependencies_Resources);
+            PrintPackageRelated(4, -26, L"HostRuntimesDependency", package.package9(), findRelatedPackagesOptions_Dependencies_HostRuntimes);
+            PrintPackageRelated(4, -26, L"Optional", package.package9(), findRelatedPackagesOptions_Dependencies_Optionals);
+            PrintPackageRelated(4, -26, L"PackageDependency", package.package9(), findRelatedPackagesOptions_Dependencies_Frameworks);
+            PrintPackageRelated(4, -26, L"Resource", package.package9(), findRelatedPackagesOptions_Dependencies_Resources);
         }
     }
 
@@ -1705,7 +1711,7 @@ void PrintPackage(
         {
             if (!packageFamilyName)
             {
-                PrintKeyValueError(L"    HostRuntimeDependency", hrPackageFamilyName);
+                PrintKeyValueError(4, -26, L"HostRuntimeDependency", hrPackageFamilyName);
             }
             else
             {
@@ -1714,7 +1720,7 @@ void PrintPackage(
                 hr = FindPackageDependencies(packageFamilyName, packageDependencyIdsCount, wil::out_param(packageDependencyIds));
                 if (FAILED(hr))
                 {
-                    PrintKeyValueError(L"    Dynamic", hr);
+                    PrintKeyValueError(4, -26, L"Dynamic", hr);
                 }
                 else
                 {
@@ -1724,7 +1730,7 @@ void PrintPackage(
                         PCWSTR packageDependencyId{ packageDependencyIds[index] };
                         wil::unique_process_heap_ptr<WCHAR[]> resolvedPackageFullName;
                         hr = LOG_IF_FAILED(::GetPackageDependencyResolvedToPackageFullName(packageDependencyId, wil::out_param(resolvedPackageFullName)));
-                        PrintValue(L"        ", packageDependencyId, hr, resolvedPackageFullName.get());
+                        PrintValue(8, -22, packageDependencyId, hr, resolvedPackageFullName.get());
                         if (SUCCEEDED(hr))
                         {
                             UINT32 processIdsCount{};
@@ -1732,7 +1738,7 @@ void PrintPackage(
                             hr = LOG_IF_FAILED(::GetProcessesUsingPackageDependency(packageDependencyId, nullptr, FALSE, &processIdsCount, wil::out_param(processIds)));
                             if (FAILED(hr))
                             {
-                                PrintError(L"            ", hr);
+                                PrintError(12, hr);
                             }
                             else
                             {
@@ -1772,47 +1778,46 @@ void PrintPackage(
         }
         if (WI_IsFlagSet(references, ReferenceType::Explicit))
         {
-            wprintf(L"    Explicit                   : ? ==> TODO\n");
+            PrintValue(4, -26, L"Explicit", L"? ==> TODO");
         }
         if (!packageFullName)
         {
-            PrintKeyValueError(L"    HostRuntimesDependency", hrPackageFullName);
-            PrintKeyValueError(L"    Optional", hrPackageFullName);
-            PrintKeyValueError(L"    PackageDependency", hrPackageFullName);
+            PrintKeyValueError(4, -26, L"HostRuntimesDependency", hrPackageFullName);
+            PrintKeyValueError(4, -26, L"Optional", hrPackageFullName);
+            PrintKeyValueError(4, -26, L"PackageDependency", hrPackageFullName);
         }
         else
         {
-            PrintPackageRelated(L"    HostRuntimesDependency", package.package9(), findRelatedPackagesOptions_References_HostRuntimes);
-            PrintPackageRelated(L"    Optional", package.package9(), findRelatedPackagesOptions_References_Optionals);
-            PrintPackageRelated(L"    PackageDependency", package.package9(), findRelatedPackagesOptions_References_Frameworks);
+            PrintPackageRelated(4, -26, L"HostRuntimesDependency", package.package9(), findRelatedPackagesOptions_References_HostRuntimes);
+            PrintPackageRelated(4, -26, L"Optional", package.package9(), findRelatedPackagesOptions_References_Optionals);
+            PrintPackageRelated(4, -26, L"PackageDependency", package.package9(), findRelatedPackagesOptions_References_Frameworks);
         }
         if (WI_IsFlagSet(references, ReferenceType::Pinned))
         {
-            wprintf(L"    Pinned                     : ? ==> https://github.com/microsoft/WindowsAppSDK/pull/6379\n");
+            PrintValue(4, -26, L"Pinned", L"? ==> https://github.com/microsoft/WindowsAppSDK/pull/6379");
         }
         if (WI_IsFlagSet(references, ReferenceType::Provisioned))
         {
             if (FAILED(hrIsProvisioned))
             {
-                wil::unique_hlocal_string message{ wil::format_message_nothrow(hrIsProvisioned) };
-                wprintf(L"    Provisioned                : ***ERROR 0x%08X %ls", hrIsProvisioned, message.get());
+                PrintKeyValueError(4, -26, L"Provisioned", hrIsProvisioned);
             }
             else
             {
-                wprintf(L"    Provisioned                : %ls\n", isProvisioned ? L"Yes" : L"No");
+                PrintValue(4, -26, L"Provisioned", S_OK, isProvisioned);
             }
         }
         if (!packageFullName)
         {
-            PrintKeyValueError(L"    Resource", hrPackageFullName);
+            PrintKeyValueError(4, -26, L"Resource", hrPackageFullName);
         }
         else
         {
-            PrintPackageRelated(L"    Resource", package.package9(), findRelatedPackagesOptions_References_Resources);
+            PrintPackageRelated(4, -26, L"Resource", package.package9(), findRelatedPackagesOptions_References_Resources);
         }
         if (WI_IsFlagSet(references, ReferenceType::Uup))
         {
-            wprintf(L"    UUP                        : ? ==> TODO\n");
+            PrintValue(4, -26, L"UUP", L"? ==> TODO");
         }
     }
 }
@@ -2317,7 +2322,7 @@ void PrintApplication(
     HRESULT hr{ LOG_IF_FAILED(appListEntry->get_DisplayInfo(appDisplayInfo.put())) };
     if (FAILED(hr))
     {
-        PrintError(L"    ", hr);
+        PrintError(4, hr);
     }
     else
     {
@@ -5684,7 +5689,7 @@ HRESULT Command_File_Metadata(int argc, wchar_t* argv[])
                 RETURN_IF_FAILED(applications->GetHasCurrent(&hasCurrent));
                 while (hasCurrent)
                 {
-                    wprintf(L"    #%u\n", ++index);
+                    PrintIndex(4, ++index);
                     wil::com_ptr_nothrow<IAppxManifestApplication> application;
                     RETURN_IF_FAILED(applications->GetCurrent(wil::out_param(application)));
                     wil::unique_cotaskmem_ptr<WCHAR[]> string;
@@ -8729,7 +8734,7 @@ HRESULT Command_Tool_PropertySheet_List(int argc, wchar_t* argv[])
                 RETURN_IF_FAILED(wil::reg::get_value_string_nothrow(regkey.get(), nullptr, installedClsidAsString));
                 isEnabled = (CompareStringOrdinal(installedClsidAsString.get(), -1, clsidAsString, -1, TRUE) == CSTR_EQUAL);
             }
-            wprintf(L"    %ls: %ls\n", fileType, isEnabled ? L"Yes" : L"No");
+            PrintValue(4, -26, fileType, S_OK, isEnabled);
         }
     }
 
@@ -8920,17 +8925,11 @@ HRESULT Command_Version(int argc, wchar_t* argv[])
     return S_OK;
 }
 
-void PrintVolumeKeyValueError(PCWSTR key, HRESULT hr)
-{
-    wil::unique_hlocal_string message{ wil::format_message_nothrow(hr) };
-    wprintf(L"%-30ls : ***ERROR 0x%08X %ls", key, hr, message.get());
-}
-
 void PrintVolumeValue(PCWSTR key, HRESULT hr, PCWSTR value)
 {
     if (FAILED(hr))
     {
-        PrintVolumeKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -8942,7 +8941,7 @@ void PrintVolumeValue(PCWSTR key, HRESULT hr, const wil::unique_hstring& value)
 {
     if (FAILED(hr))
     {
-        PrintVolumeKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -8954,7 +8953,7 @@ void PrintVolumeValue(PCWSTR key, HRESULT hr, const boolean& value)
 {
     if (FAILED(hr))
     {
-        PrintVolumeKeyValueError(key, hr);
+        PrintKeyValueError(key, hr);
     }
     else
     {
@@ -8980,20 +8979,20 @@ void PrintVolume(wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPac
 
     wil::unique_hstring string;
     HRESULT hr{ LOG_IF_FAILED(volume->get_PackageStorePath(wil::out_param(string))) };
-    PrintVolumeValue(L"Path", hr, string);
+    PrintValue(0, -30, L"Path", hr, string);
     boolean isOffline{};
     HRESULT hrIsOffline{ LOG_IF_FAILED(volume->get_IsOffline(&isOffline)) };
     if (FAILED(hrIsOffline))
     {
-        PrintVolumeKeyValueError(L"    AvailableSpace", hrIsOffline);
+        PrintKeyValueError(4, -26, L"AvailableSpace", hrIsOffline);
     }
     else if (isOffline)
     {
-        wprintf(L"    %-26ls : --Offline--\n", L"AvailableSpace");
+        PrintValue(4, -26, L"AvailableSpace", L"--Offline--");
     }
     else if (FAILED(hrVolume2))
     {
-        PrintVolumeKeyValueError(L"    AvailableSpace", hrVolume2);
+        PrintKeyValueError(4, -26, L"AvailableSpace", hrVolume2);
     }
     else
     {
@@ -9006,7 +9005,7 @@ void PrintVolume(wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPac
         }
         if (FAILED(hr))
         {
-            PrintVolumeKeyValueError(L"    AvailableSpace", hr);
+            PrintKeyValueError(4, -26, L"AvailableSpace", hr);
         }
         else
         {
@@ -9044,39 +9043,39 @@ void PrintVolume(wil::com_ptr_nothrow<ABI::Windows::Management::Deployment::IPac
     }
     if (FAILED(hrIsOffline))
     {
-        PrintVolumeKeyValueError(L"    DriveType", hrIsOffline);
-        PrintVolumeKeyValueError(L"    FileSystem", hrIsOffline);
+        PrintKeyValueError(4, -26, L"DriveType", hrIsOffline);
+        PrintKeyValueError(4, -26, L"FileSystem", hrIsOffline);
     }
     else if (isOffline)
     {
-        wprintf(L"    %-26ls : --Offline--\n", L"DriveType");
-        wprintf(L"    %-26ls : --Offline--\n", L"FileSystem");
+        PrintValue(4, -26, L"DriveType", L"--Offline--");
+        PrintValue(4, -26, L"FileSystem", L"--Offline--");
     }
     else
     {
         PCWSTR path{ WindowsGetStringRawBuffer(string.get(), nullptr) };
         WCHAR volumeName[]{ path[0], L':', L'\\', L'\0' };
-        wprintf(L"    %-26ls : %ls\n", L"DriveType", ToDriveTypeString(::GetDriveTypeW(volumeName)));
+        PrintValue(4, -26, L"DriveType", ToDriveTypeString(::GetDriveTypeW(volumeName)));
         WCHAR fileSystemName[MAX_PATH + 1]{};
         DWORD fileSystemNameSize{ ARRAYSIZE(fileSystemName) };
         if (!LOG_IF_WIN32_BOOL_FALSE_MSG(::GetVolumeInformation(volumeName, nullptr, 0, nullptr, nullptr, nullptr, fileSystemName, fileSystemNameSize), "%ls", volumeName))
         {
             hr = HRESULT_FROM_WIN32(GetLastError());
         }
-        PrintVolumeValue(L"    FileSystem", hr, fileSystemName);
+        PrintValue(4, -26, L"FileSystem", hr, fileSystemName);
     }
     hr = LOG_IF_FAILED(volume->get_MountPoint(wil::out_param(string)));
-    PrintVolumeValue(L"    MountPoint", hr, string);
+    PrintValue(4, -26, L"MountPoint", hr, string);
     hr = LOG_IF_FAILED(volume->get_Name(wil::out_param(string)));
-    PrintVolumeValue(L"    Name", hr, string);
-    PrintVolumeValue(L"    State", hrIsOffline, isOffline ? L"Offline" : L"Online");
+    PrintValue(4, -26, L"Name", hr, string);
+    PrintValue(4, -26, L"State", hrIsOffline, isOffline ? L"Offline" : L"Online");
     boolean boolean{};
     hr = LOG_IF_FAILED(volume2->get_IsFullTrustPackageSupported(&boolean));
-    PrintVolumeValue(L"    SupportsFullTrustPackages", hr, boolean);
+    PrintValue(4, -26, L"SupportsFullTrustPackages", hr, boolean);
     hr = LOG_IF_FAILED(volume->get_SupportsHardLinks(&boolean));
-    PrintVolumeValue(L"    SupportsHardLinks", hr, boolean);
+    PrintValue(4, -26, L"SupportsHardLinks", hr, boolean);
     hr = LOG_IF_FAILED(volume->get_IsSystemVolume(&boolean));
-    PrintVolumeValue(L"    SystemVolume", hr, boolean);
+    PrintValue(4, -26, L"SystemVolume", hr, boolean);
 }
 
 HRESULT Command_Volume_Add(int argc, wchar_t* argv[])
