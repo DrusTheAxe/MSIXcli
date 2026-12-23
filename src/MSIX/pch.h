@@ -31,6 +31,9 @@
 #include <shcore.h>
 #include <winstring.h>
 #include <windows.foundation.h>
+#include <windows.applicationmodel.appextensions.h>
+#include <windows.applicationmodel.h>
+#include <windows.applicationmodel.packageextensions.h>
 #include <windows.management.deployment.h>
 #include <windows.storage.streams.h>
 
