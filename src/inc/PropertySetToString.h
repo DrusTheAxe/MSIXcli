@@ -6,11 +6,10 @@
 namespace msixcli::winrt
 {
     namespace WF = ABI::Windows::Foundation;
-    namespace WFC = ABI::Windows::Foundation::Collections;
 
-    using Pair = WFC::IKeyValuePair<HSTRING, IInspectable*>;
-    using Iterable = WFC::IIterable<Pair*>;
-    using Iterator = WFC::IIterator<Pair*>;
+    using Pair = ABI::Windows::Foundation::Collections::IKeyValuePair<HSTRING, IInspectable*>;
+    using Iterable = ABI::Windows::Foundation::Collections::IIterable<Pair*>;
+    using Iterator = ABI::Windows::Foundation::Collections::IIterator<Pair*>;
 
     struct HStringDeleter
     {
@@ -37,16 +36,16 @@ namespace msixcli::winrt
     using unique_hstring_array_ptr = wil::unique_any_array_ptr<HSTRING, wil::cotaskmem_deleter, HStringDeleter>;
     using unique_inspectable_array_ptr = wil::unique_any_array_ptr<IInspectable*, wil::cotaskmem_deleter, InspectableDeleter>;
 
-    inline constexpr unsigned MaxDumpDepth{ 32 };
+    inline constexpr unsigned max_dump_depth{ 32 };
 
-    inline void Indent(unsigned depth) noexcept
+    inline void indent(unsigned depth) noexcept
     {
-        constexpr unsigned MaxIndentDepth{ 128 };
-        const unsigned safeDepth{ depth < MaxIndentDepth ? depth : MaxIndentDepth };
-        wprintf(L"%*s", static_cast<int>(safeDepth * 2), L"");
+        constexpr unsigned max_indent_depth{ 128 };
+        const unsigned safeDepth{ depth < max_indent_depth ? depth : max_indent_depth };
+        wprintf(L"%*s", static_cast<int>(safeDepth * 4), L"");
     }
 
-    inline HRESULT DumpInspectable(IInspectable* value) noexcept
+    inline HRESULT dump_inspectable(IInspectable* value) noexcept
     {
         if (!value)
         {
@@ -68,17 +67,17 @@ namespace msixcli::winrt
         return S_OK;
     }
 
-    inline HRESULT DumpValue(
+    inline HRESULT dump_value(
         IInspectable* value,
         bool timeZoneIsLocal,
         unsigned depth,
         unsigned maxDepth) noexcept;
 
-    inline HRESULT DumpPropertySet(
-        WFC::IPropertySet* properties,
+    inline HRESULT dump_propertyset(
+        ABI::Windows::Foundation::Collections::IPropertySet* properties,
         bool timeZoneIsLocal,
         unsigned depth = 0,
-        unsigned maxDepth = MaxDumpDepth) noexcept
+        unsigned maxDepth = max_dump_depth) noexcept
     {
         RETURN_HR_IF_NULL(E_POINTER, properties);
 
@@ -99,19 +98,19 @@ namespace msixcli::winrt
             RETURN_IF_FAILED(pair->get_Key(wil::out_param(key)));
             std::uint32_t length{};
             const wchar_t* name{ WindowsGetStringRawBuffer(key.get(), &length) };
-            Indent(depth);
+            indent(depth);
             wprintf(L"%.*s: ", static_cast<int>(length), name);
 
             wil::com_ptr_nothrow<IInspectable> value;
             RETURN_IF_FAILED(pair->get_Value(value.put()));
-            RETURN_IF_FAILED(DumpValue(value.get(), timeZoneIsLocal, depth, maxDepth));
+            RETURN_IF_FAILED(dump_value(value.get(), timeZoneIsLocal, depth, maxDepth));
 
             RETURN_IF_FAILED(iterator->MoveNext(&hasCurrent));
         }
         return S_OK;
     }
 
-    inline HRESULT DumpValue(
+    inline HRESULT dump_value(
         IInspectable* value,
         bool timeZoneIsLocal,
         unsigned depth,
@@ -124,7 +123,7 @@ namespace msixcli::winrt
         }
 
         // Nested IPropertySet.
-        wil::com_ptr_nothrow<WFC::IPropertySet> nested;
+        wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IPropertySet> nested;
         if (SUCCEEDED(value->QueryInterface(IID_PPV_ARGS(nested.put()))))
         {
             if (depth >= maxDepth)
@@ -133,8 +132,8 @@ namespace msixcli::winrt
                 return S_OK;
             }
             wprintf(L"{\n");
-            RETURN_IF_FAILED(DumpPropertySet(nested.get(), timeZoneIsLocal, depth + 1, maxDepth));
-            Indent(depth);
+            RETURN_IF_FAILED(dump_propertyset(nested.get(), timeZoneIsLocal, depth + 1, maxDepth));
+            indent(depth);
             wprintf(L"}\n");
             return S_OK;
         }
@@ -143,7 +142,7 @@ namespace msixcli::winrt
         wil::com_ptr_nothrow<WF::IPropertyValue> propertyValue;
         if (FAILED(value->QueryInterface(IID_PPV_ARGS(propertyValue.put()))))
         {
-            RETURN_IF_FAILED(DumpInspectable(value));
+            RETURN_IF_FAILED(dump_inspectable(value));
             return S_OK;
         }
 
@@ -244,7 +243,7 @@ namespace msixcli::winrt
             }
             case WF::PropertyType_Inspectable:
             {
-                RETURN_IF_FAILED(DumpInspectable(value));
+                RETURN_IF_FAILED(dump_inspectable(value));
                 break;
             }
             case WF::PropertyType_DateTime:
@@ -491,11 +490,11 @@ namespace msixcli::winrt
                 wprintf(L"Inspectable[%u] {\n", count);
                 for (UINT32 index{}; index < count; ++index)
                 {
-                    Indent(depth + 1);
+                    indent(depth + 1);
                     wprintf(L"[%u]: ", index);
-                    RETURN_IF_FAILED(DumpValue(values[index], timeZoneIsLocal, depth + 1, maxDepth));
+                    RETURN_IF_FAILED(dump_value(values[index], timeZoneIsLocal, depth + 1, maxDepth));
                 }
-                Indent(depth);
+                indent(depth);
                 wprintf(L"}\n");
                 break;
             }

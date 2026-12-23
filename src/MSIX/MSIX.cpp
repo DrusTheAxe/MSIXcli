@@ -4238,6 +4238,7 @@ HRESULT Command_Extension_App_List(int argc, wchar_t* argv[])
     UINT64 min_version{};
     ABI::Windows::Management::Deployment::PackageTypes packageTypes{};
     bool summary{ true };
+    bool timeZoneIsLocal{ true };
 
     int argn{ 4 };
     for (; argn < argc; ++argn)
@@ -4336,6 +4337,14 @@ HRESULT Command_Extension_App_List(int argc, wchar_t* argv[])
             {
                 UnknownArgument(arg);
             }
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--timezone=local", -1, FALSE) == CSTR_EQUAL)
+        {
+            timeZoneIsLocal = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--timezone=utc", -1, FALSE) == CSTR_EQUAL)
+        {
+            timeZoneIsLocal = false;
         }
         else if (CompareStringOrdinal(arg, -1, L"--no-summary", -1, FALSE) == CSTR_EQUAL)
         {
@@ -4656,7 +4665,31 @@ HRESULT Command_Extension_App_List(int argc, wchar_t* argv[])
             }
             PrintValue(4, -26, L"PublicPath", hr, string);
 
-            //TODO GetExtensionPropertiesAsync / GetExtensionProperties
+            wprintf(L"Properties\n");
+            wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IPropertySet> propertySet;
+            if (extension3)
+            {
+                hr = LOG_IF_FAILED(extension3->GetExtensionProperties(propertySet.put()));
+            }
+            else
+            {
+                wil::com_ptr_nothrow<ABI::Windows::Foundation::IAsyncOperation<ABI::Windows::Foundation::Collections::IPropertySet*>> operation;
+                if (SUCCEEDED(hr = LOG_IF_FAILED(extension->GetExtensionPropertiesAsync(operation.put()))))
+                {
+                    if (SUCCEEDED(hr = LOG_IF_FAILED(wil::wait_for_completion_nothrow(operation.get()))))
+                    {
+                        hr = LOG_IF_FAILED(operation->GetResults(propertySet.put()));
+                    }
+                }
+            }
+            if (SUCCEEDED(hr))
+            {
+                hr = LOG_IF_FAILED(msixcli::winrt::dump_propertyset(propertySet.get(), timeZoneIsLocal, 1, msixcli::winrt::max_dump_depth + 1));
+            }
+            if (FAILED(hr))
+            {
+                PrintError(4, hr);
+            }
 
             wprintf(L"\n");
         }
@@ -4720,6 +4753,7 @@ HRESULT Command_Extension_Package_List(int argc, wchar_t* argv[])
     UINT64 min_version{};
     ABI::Windows::Management::Deployment::PackageTypes packageTypes{};
     bool summary{ true };
+    bool timeZoneIsLocal{ true };
 
     int argn{ 4 };
     for (; argn < argc; ++argn)
@@ -4813,6 +4847,14 @@ HRESULT Command_Extension_Package_List(int argc, wchar_t* argv[])
             {
                 UnknownArgument(arg);
             }
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--timezone=local", -1, FALSE) == CSTR_EQUAL)
+        {
+            timeZoneIsLocal = true;
+        }
+        else if (CompareStringOrdinal(arg, -1, L"--timezone=utc", -1, FALSE) == CSTR_EQUAL)
+        {
+            timeZoneIsLocal = false;
         }
         else if (CompareStringOrdinal(arg, -1, L"--no-summary", -1, FALSE) == CSTR_EQUAL)
         {
@@ -5053,7 +5095,16 @@ HRESULT Command_Extension_Package_List(int argc, wchar_t* argv[])
             hr = LOG_IF_FAILED(extension->GetPublicPath(wil::out_param(string)));
             PrintValue(4, -26, L"PublicPath", hr, string);
 
-            //TODO GetExtensionProperties
+            wprintf(L"Properties\n");
+            wil::com_ptr_nothrow<ABI::Windows::Foundation::Collections::IPropertySet> propertySet;
+            if (SUCCEEDED(hr = LOG_IF_FAILED(extension->GetExtensionProperties(propertySet.put()))))
+            {
+                hr = LOG_IF_FAILED(msixcli::winrt::dump_propertyset(propertySet.get(), timeZoneIsLocal, 1, msixcli::winrt::max_dump_depth + 1));
+            }
+            if (FAILED(hr))
+            {
+                PrintError(4, hr);
+            }
 
             wprintf(L"\n");
         }
