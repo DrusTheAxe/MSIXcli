@@ -398,7 +398,8 @@ constexpr PCWSTR help_Command_File_Metadata{
     L"\n"
     L"Arguments:\n"
     L"  <FILE> = The package file\n"
-    L"  <PROPERTIES> = a (applications), d (display), i (identity), p (package dependencies)\n"
+    L"  <PROPERTIES> = a (applications), d (display), i (identity), m (main package dependencies),\n"
+    L"                 p (package dependencies), r (resource), (security), v (device capabilities)\n"
 };
 
 constexpr PCWSTR help_Command_Help_Commands_Tree{
